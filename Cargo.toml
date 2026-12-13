@@ -1,6 +1,6 @@
 [package]
 name = "traffic-monitor-ecc"
-version = "0.3.0"
+version = "0.1.0"
 edition = "2024"
 description = "TrafficMonitor-RS with embedded Rust ECC fan controller for Hasee QNLXS/NL5 (PawnIO + Web UI)."
 license = "MIT"
