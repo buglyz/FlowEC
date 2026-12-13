@@ -13,6 +13,7 @@ fn main() {
                 let clean = abs.to_string_lossy();
                 let trimmed = clean.strip_prefix(r"\\?\").unwrap_or(&clean);
                 println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+                println!("cargo:rustc-link-arg=/MANIFESTUAC:NO");
                 println!("cargo:rustc-link-arg=/MANIFESTINPUT:{trimmed}");
             }
         }
