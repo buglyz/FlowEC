@@ -235,10 +235,9 @@ mod tests {
         assert!(read_result.is_ok(), "read failed: {read_result:?}");
         if let Ok(bytes) = read_result {
             assert!(bytes.starts_with(&[0xFF, 0xFE]));
-            let units: Vec<u16> = bytes[2..]
-                .chunks_exact(2)
-                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-                .collect();
+            let (chunks, remainder) = bytes[2..].as_chunks::<2>();
+            assert!(remainder.is_empty());
+            let units: Vec<u16> = chunks.iter().map(|&pair| u16::from_le_bytes(pair)).collect();
             let decoded = String::from_utf16(&units);
             assert_eq!(decoded.ok().as_deref(), Some(xml));
         }

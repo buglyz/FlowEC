@@ -449,11 +449,13 @@ mod tests {
     #[test]
     fn saved_web_settings_survive_config_reload() {
         let (root, path) = unique_test_config_path();
-        let mut cfg = EccConfig::default();
-        cfg.target_temp = 71.0;
-        cfg.theme = "dark".to_owned();
-        cfg.manual_enabled = true;
-        cfg.manual_speed = 76;
+        let cfg = EccConfig {
+            target_temp: 71.0,
+            theme: "dark".to_owned(),
+            manual_enabled: true,
+            manual_speed: 76,
+            ..EccConfig::default()
+        };
 
         let save_result = cfg.save_to(&path);
         assert!(save_result.is_ok(), "save failed: {save_result:?}");
