@@ -294,10 +294,7 @@ fn config_backup_path(path: &Path) -> PathBuf {
         .file_name()
         .map(|n| n.to_string_lossy())
         .unwrap_or_default();
-    path.with_file_name(format!(
-        "{name}.backup-{}-{timestamp}",
-        std::process::id()
-    ))
+    path.with_file_name(format!("{name}.backup-{}-{timestamp}", std::process::id()))
 }
 
 pub fn is_builtin_preset(key: &str) -> bool {

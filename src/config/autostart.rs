@@ -237,7 +237,10 @@ mod tests {
             assert!(bytes.starts_with(&[0xFF, 0xFE]));
             let (chunks, remainder) = bytes[2..].as_chunks::<2>();
             assert!(remainder.is_empty());
-            let units: Vec<u16> = chunks.iter().map(|&pair| u16::from_le_bytes(pair)).collect();
+            let units: Vec<u16> = chunks
+                .iter()
+                .map(|&pair| u16::from_le_bytes(pair))
+                .collect();
             let decoded = String::from_utf16(&units);
             assert_eq!(decoded.ok().as_deref(), Some(xml));
         }

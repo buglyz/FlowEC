@@ -176,10 +176,7 @@ mod tests {
     fn interpolation_handles_empty_single_and_unsorted_curves() {
         assert_eq!(interpolate_curve(&[], 50.0), 0.0);
         assert_eq!(interpolate_curve(&[[60.0, 75.0]], 20.0), 75.0);
-        assert_eq!(
-            interpolate_curve(&[[80.0, 90.0], [40.0, 30.0]], 60.0),
-            60.0
-        );
+        assert_eq!(interpolate_curve(&[[80.0, 90.0], [40.0, 30.0]], 60.0), 60.0);
     }
 
     #[test]

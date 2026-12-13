@@ -517,7 +517,10 @@ mod tests {
     fn origin_must_match_the_loopback_host_and_port() {
         let host = "127.0.0.1:18521";
         assert!(origin_matches_host("http://127.0.0.1:18521", host));
-        assert!(origin_matches_host("https://LOCALHOST:18521", "localhost:18521"));
+        assert!(origin_matches_host(
+            "https://LOCALHOST:18521",
+            "localhost:18521"
+        ));
         assert!(!origin_matches_host("http://127.0.0.1:18522", host));
         assert!(!origin_matches_host("http://127.0.0.1:18521.evil", host));
         assert!(!origin_matches_host("null", host));
