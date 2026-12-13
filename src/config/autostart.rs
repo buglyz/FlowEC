@@ -25,12 +25,12 @@ pub fn set_auto_start(enabled: bool) -> AppResult<()> {
             .parent()
             .map(|p| p.display().to_string())
             .unwrap_or_default();
-        let xml = build_task_xml(&exe_str, &work_dir);
+        let xml = build_task_xml(&exe_str, &work_dir, &current_user_id());
         let tmp_xml = std::env::temp_dir().join(format!(
             "traffic-monitor-ecc-task-{}.xml",
             std::process::id()
         ));
-        std::fs::write(&tmp_xml, xml)?;
+        write_utf16le_bom(&tmp_xml, &xml)?;
         let xml_path = tmp_xml.display().to_string();
         let output = Command::new("schtasks.exe")
             .args(["/Create", "/TN", TASK_NAME, "/XML", &xml_path, "/F"])
@@ -60,11 +60,37 @@ pub fn set_auto_start(enabled: bool) -> AppResult<()> {
 }
 
 #[cfg(windows)]
-fn build_task_xml(exe_path: &str, work_dir: &str) -> String {
+fn write_utf16le_bom(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    let mut bytes = Vec::with_capacity(2 + content.len() * 2);
+    bytes.extend_from_slice(&[0xFF, 0xFE]);
+    for unit in content.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    std::fs::write(path, bytes)
+}
+
+#[cfg(windows)]
+fn current_user_id() -> String {
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    let domain = std::env::var("USERDOMAIN").unwrap_or_default();
+    if !domain.is_empty() && !user.is_empty() {
+        format!("{domain}\\{user}")
+    } else {
+        user
+    }
+}
+
+#[cfg(windows)]
+fn build_task_xml(exe_path: &str, work_dir: &str, user_id: &str) -> String {
     let exe = escape_xml(exe_path);
     let dir = escape_xml(work_dir);
+    let user_elem = if user_id.is_empty() {
+        String::new()
+    } else {
+        format!("\n      <UserId>{}</UserId>", escape_xml(user_id))
+    };
     format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
+        r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Triggers>
     <LogonTrigger>
@@ -72,7 +98,7 @@ fn build_task_xml(exe_path: &str, work_dir: &str) -> String {
     </LogonTrigger>
   </Triggers>
   <Principals>
-    <Principal id="Author">
+    <Principal id="Author">{user_elem}
       <LogonType>InteractiveToken</LogonType>
       <RunLevel>HighestAvailable</RunLevel>
     </Principal>
