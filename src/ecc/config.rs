@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::Local;
 use serde::{Deserialize, Serialize};
@@ -108,14 +110,7 @@ impl EccConfig {
         let body = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         let tmp = path.with_extension("json.tmp");
         fs::write(&tmp, &body)?;
-        if fs::rename(&tmp, path).is_err() {
-            let _ = fs::remove_file(path);
-            if fs::rename(&tmp, path).is_err() {
-                let _ = fs::remove_file(&tmp);
-                fs::write(path, &body)?;
-            }
-        }
-        Ok(())
+        replace_config_file(&tmp, path)
     }
 
     pub fn target_config(&self) -> TargetConfig {
@@ -263,6 +258,48 @@ impl EccConfig {
     }
 }
 
+fn replace_config_file(tmp: &Path, path: &Path) -> io::Result<()> {
+    match fs::rename(tmp, path) {
+        Ok(()) => Ok(()),
+        Err(first_error) if !path.exists() => Err(first_error),
+        Err(_) => {
+            let backup = config_backup_path(path);
+            fs::rename(path, &backup)?;
+            match fs::rename(tmp, path) {
+                Ok(()) => {
+                    let _ = fs::remove_file(backup);
+                    Ok(())
+                }
+                Err(replace_error) => match fs::rename(&backup, path) {
+                    Ok(()) => {
+                        let _ = fs::remove_file(tmp);
+                        Err(replace_error)
+                    }
+                    Err(restore_error) => Err(io::Error::other(format!(
+                        "配置替换失败: {replace_error}; 旧配置仍保存在 {}，恢复失败: {restore_error}",
+                        backup.display()
+                    ))),
+                },
+            }
+        }
+    }
+}
+
+fn config_backup_path(path: &Path) -> PathBuf {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    path.with_file_name(format!(
+        "{name}.backup-{}-{timestamp}",
+        std::process::id()
+    ))
+}
+
 pub fn is_builtin_preset(key: &str) -> bool {
     matches!(key, "silent" | "balanced" | "performance")
 }
@@ -366,6 +403,18 @@ fn sanitize_label(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    fn unique_test_config_path() -> (PathBuf, PathBuf) {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "traffic-monitor-ecc-config-{}-{id}",
+            std::process::id()
+        ));
+        let path = root.join("config.json");
+        (root, path)
+    }
 
     #[test]
     fn normalizes_duplicate_temps_and_preserves_builtins() {
@@ -395,5 +444,80 @@ mod tests {
         assert!(!cfg.delete_preset("balanced"));
         assert!(cfg.delete_preset("custom1"));
         assert_eq!(cfg.active_preset, "balanced");
+    }
+
+    #[test]
+    fn saved_web_settings_survive_config_reload() {
+        let (root, path) = unique_test_config_path();
+        let mut cfg = EccConfig::default();
+        cfg.target_temp = 71.0;
+        cfg.theme = "dark".to_owned();
+        cfg.manual_enabled = true;
+        cfg.manual_speed = 76;
+
+        let save_result = cfg.save_to(&path);
+        assert!(save_result.is_ok(), "save failed: {save_result:?}");
+
+        let (loaded, was_corrupted) = EccConfig::load_or_default(&path);
+        assert!(!was_corrupted);
+        assert_eq!(loaded.target_temp, 71.0);
+        assert_eq!(loaded.theme, "dark");
+        assert!(loaded.manual_enabled);
+        assert_eq!(loaded.manual_speed, 76);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn failed_config_replacement_preserves_the_previous_file() {
+        let (root, path) = unique_test_config_path();
+        let create_result = fs::create_dir_all(&root);
+        assert!(
+            create_result.is_ok(),
+            "create directory failed: {create_result:?}"
+        );
+        let write_result = fs::write(&path, "previous-settings");
+        assert!(write_result.is_ok(), "write failed: {write_result:?}");
+
+        let missing_tmp = root.join("missing.json.tmp");
+        let replace_result = replace_config_file(&missing_tmp, &path);
+        assert!(replace_result.is_err());
+        let previous_settings = fs::read_to_string(&path);
+        assert_eq!(previous_settings.ok().as_deref(), Some("previous-settings"));
+        let backup_left_behind = fs::read_dir(&root).ok().is_some_and(|entries| {
+            entries
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().contains(".backup-"))
+        });
+        assert!(!backup_left_behind, "unexpected config backup remains");
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn corrupt_config_is_backed_up_before_defaults_are_returned() {
+        let (root, path) = unique_test_config_path();
+        let create_result = fs::create_dir_all(&root);
+        assert!(
+            create_result.is_ok(),
+            "create directory failed: {create_result:?}"
+        );
+        let write_result = fs::write(&path, "{ invalid json");
+        assert!(write_result.is_ok(), "write failed: {write_result:?}");
+
+        let (loaded, was_corrupted) = EccConfig::load_or_default(&path);
+        assert!(was_corrupted);
+        assert_eq!(loaded.target_temp, EccConfig::default().target_temp);
+        let backup_found = fs::read_dir(&root).ok().is_some_and(|entries| {
+            entries.flatten().any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("config.json.corrupted.")
+            })
+        });
+        assert!(backup_found, "corrupt config backup was not created");
+
+        let _ = fs::remove_dir_all(root);
     }
 }

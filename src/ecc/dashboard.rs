@@ -508,3 +508,36 @@ fn to_hex(bytes: &[u8]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origin_must_match_the_loopback_host_and_port() {
+        let host = "127.0.0.1:18521";
+        assert!(origin_matches_host("http://127.0.0.1:18521", host));
+        assert!(origin_matches_host("https://LOCALHOST:18521", "localhost:18521"));
+        assert!(!origin_matches_host("http://127.0.0.1:18522", host));
+        assert!(!origin_matches_host("http://127.0.0.1:18521.evil", host));
+        assert!(!origin_matches_host("null", host));
+    }
+
+    #[test]
+    fn token_comparison_requires_nonempty_exact_bytes() {
+        assert!(constant_time_eq(b"session-token", b"session-token"));
+        assert!(!constant_time_eq(b"session-token", b"session-t0ken"));
+        assert!(!constant_time_eq(b"session-token", b"session-token-extra"));
+        assert!(!constant_time_eq(b"", b""));
+    }
+
+    #[test]
+    fn url_helpers_keep_path_and_read_exact_query_keys() {
+        assert_eq!(
+            split_url("/api/state?minutes=15&x=1"),
+            ("/api/state", "minutes=15&x=1")
+        );
+        assert_eq!(query_param("x=1&minutes=15", "minutes"), Some("15"));
+        assert_eq!(query_param("x=1&minutes=15", "minute"), None);
+    }
+}

@@ -16,8 +16,6 @@ pub fn set_auto_start(enabled: bool) -> AppResult<()> {
 
     use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
-    remove_legacy_hkcu_run();
-
     if enabled {
         let exe_path = std::env::current_exe()?;
         let exe_str = exe_path.display().to_string();
@@ -42,9 +40,11 @@ pub fn set_auto_start(enabled: bool) -> AppResult<()> {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
             return Err(AppError::Win32(format!("schtasks /Create 失败: {stderr}")));
         }
+        remove_legacy_hkcu_run();
         Ok(())
     } else {
         if !is_auto_start_enabled() {
+            remove_legacy_hkcu_run();
             return Ok(());
         }
         let output = Command::new("schtasks.exe")
@@ -55,6 +55,7 @@ pub fn set_auto_start(enabled: bool) -> AppResult<()> {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
             return Err(AppError::Win32(format!("schtasks /Delete 失败: {stderr}")));
         }
+        remove_legacy_hkcu_run();
         Ok(())
     }
 }
@@ -188,4 +189,60 @@ pub fn set_auto_start(_enabled: bool) -> AppResult<()> {
 #[cfg(not(windows))]
 pub fn is_auto_start_enabled() -> bool {
     false
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_xml_keeps_battery_and_execution_limits_disabled() {
+        let exe = r"C:\Program Files\T&ECC\traffic-monitor.exe";
+        let dir = r"C:\Program Files\T&ECC";
+        let xml = build_task_xml(exe, dir, r"DOMAIN\liu");
+        let parseable_xml = xml.replace("encoding=\"UTF-16\"", "encoding=\"UTF-8\"");
+        assert!(roxmltree::Document::parse(&parseable_xml).is_ok());
+        let Ok(document) = roxmltree::Document::parse(&parseable_xml) else {
+            return;
+        };
+
+        let node_text = |name: &str| {
+            document
+                .descendants()
+                .find(|node| node.has_tag_name(name))
+                .and_then(|node| node.text())
+        };
+        assert_eq!(node_text("Command"), Some(exe));
+        assert_eq!(node_text("WorkingDirectory"), Some(dir));
+        assert_eq!(node_text("UserId"), Some(r"DOMAIN\liu"));
+        assert_eq!(node_text("DisallowStartIfOnBatteries"), Some("false"));
+        assert_eq!(node_text("StopIfGoingOnBatteries"), Some("false"));
+        assert_eq!(node_text("ExecutionTimeLimit"), Some("PT0S"));
+        assert_eq!(node_text("RunLevel"), Some("HighestAvailable"));
+    }
+
+    #[test]
+    fn task_xml_file_is_written_as_utf16le_with_bom() {
+        let path = std::env::temp_dir().join(format!(
+            "traffic-monitor-ecc-task-xml-test-{}.xml",
+            std::process::id()
+        ));
+        let xml = "<Task>测试</Task>";
+        let write_result = write_utf16le_bom(&path, xml);
+        assert!(write_result.is_ok(), "write failed: {write_result:?}");
+
+        let read_result = std::fs::read(&path);
+        assert!(read_result.is_ok(), "read failed: {read_result:?}");
+        if let Ok(bytes) = read_result {
+            assert!(bytes.starts_with(&[0xFF, 0xFE]));
+            let units: Vec<u16> = bytes[2..]
+                .chunks_exact(2)
+                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                .collect();
+            let decoded = String::from_utf16(&units);
+            assert_eq!(decoded.ok().as_deref(), Some(xml));
+        }
+
+        let _ = std::fs::remove_file(path);
+    }
 }

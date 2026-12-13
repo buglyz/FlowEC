@@ -13,6 +13,28 @@ pub fn valid_control_mode(mode: &str) -> bool {
     mode == CONTROL_MODE_CURVE || mode == CONTROL_MODE_TARGET
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FanControlPriority {
+    ThermalSafetyRelease,
+    Manual,
+    Automatic,
+}
+
+/// Thermal protection always takes priority, including when a manual speed is configured.
+pub fn fan_control_priority(
+    manual_enabled: bool,
+    max_cpu: f64,
+    max_gpu: f64,
+) -> FanControlPriority {
+    if panic_temp_reached(max_cpu, max_gpu) {
+        FanControlPriority::ThermalSafetyRelease
+    } else if manual_enabled {
+        FanControlPriority::Manual
+    } else {
+        FanControlPriority::Automatic
+    }
+}
+
 pub fn interpolate_curve(curve: &[Point], temp: f64) -> f64 {
     if curve.is_empty() {
         return 0.0;
@@ -151,6 +173,16 @@ mod tests {
     }
 
     #[test]
+    fn interpolation_handles_empty_single_and_unsorted_curves() {
+        assert_eq!(interpolate_curve(&[], 50.0), 0.0);
+        assert_eq!(interpolate_curve(&[[60.0, 75.0]], 20.0), 75.0);
+        assert_eq!(
+            interpolate_curve(&[[80.0, 90.0], [40.0, 30.0]], 60.0),
+            60.0
+        );
+    }
+
+    #[test]
     fn combines_temps_per_strategy() {
         let weighted = combine_temps("weighted", Some(80.0), Some(60.0));
         assert!(weighted.is_some_and(|v| (v - 74.0).abs() < 1e-6));
@@ -174,5 +206,25 @@ mod tests {
         assert!(panic_temp_reached(70.0, 87.0));
         assert!(!panic_release_reached(88.0, 70.0));
         assert!(panic_release_reached(86.0, 81.0));
+    }
+
+    #[test]
+    fn thermal_safety_release_overrides_manual_control() {
+        assert_eq!(
+            fan_control_priority(true, 92.0, 40.0),
+            FanControlPriority::ThermalSafetyRelease
+        );
+        assert_eq!(
+            fan_control_priority(true, 70.0, 87.0),
+            FanControlPriority::ThermalSafetyRelease
+        );
+        assert_eq!(
+            fan_control_priority(true, 91.9, 86.9),
+            FanControlPriority::Manual
+        );
+        assert_eq!(
+            fan_control_priority(false, 70.0, 60.0),
+            FanControlPriority::Automatic
+        );
     }
 }

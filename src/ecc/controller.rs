@@ -9,8 +9,8 @@ use chrono::{DateTime, Local};
 
 use super::config::EccConfig;
 use super::logic::{
-    clamp_speed, combine_temps, interpolate_curve, panic_release_reached, panic_temp_reached,
-    target_control_step,
+    FanControlPriority, clamp_speed, combine_temps, fan_control_priority, interpolate_curve,
+    panic_release_reached, target_control_step,
 };
 use super::nl5;
 use super::pawnio::{PawnIoDevice, discover_module_path};
@@ -480,7 +480,8 @@ fn run_control_loop(shared: Arc<SharedEccState>) {
         let mut avg_temp: Option<f64> = None;
         let mut target = current_speed;
 
-        let panic_now = cfg.manual_speed_opt().is_none() && panic_temp_reached(max_cpu, max_gpu);
+        let panic_now = fan_control_priority(cfg.manual_speed_opt().is_some(), max_cpu, max_gpu)
+            == FanControlPriority::ThermalSafetyRelease;
         if panic_now {
             if !safety_hold {
                 tracing::warn!(
