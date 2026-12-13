@@ -57,10 +57,12 @@ mod win {
     use std::thread;
     use std::time::Duration;
 
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0};
+    use windows::Win32::Foundation::{
+        CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0,
+        WAIT_TIMEOUT,
+    };
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, OPEN_EXISTING,
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
     use windows::Win32::System::IO::DeviceIoControl;
     use windows::Win32::System::Threading::{
@@ -329,7 +331,7 @@ mod win {
         let handle = unsafe {
             CreateFileW(
                 PCWSTR(path_w.as_ptr()),
-                FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0,
+                GENERIC_READ.0 | GENERIC_WRITE.0,
                 FILE_SHARE_READ | FILE_SHARE_WRITE,
                 None,
                 OPEN_EXISTING,
@@ -365,12 +367,15 @@ mod win {
         // SAFETY: Creating/opening global ACPI EC coordination mutex.
         let handle = unsafe { CreateMutexW(None, false, PCWSTR(name_w.as_ptr())) }
             .map_err(|e| format!("创建 Access_EC 互斥体失败: {e}"))?;
-        // SAFETY: Waiting up to 10s on valid mutex handle.
-        let wait = unsafe { WaitForSingleObject(handle, 10_000) };
+        // SAFETY: Waiting up to 2s on valid mutex handle so retry loop stays responsive.
+        let wait = unsafe { WaitForSingleObject(handle, 2_000) };
         if wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED {
             // SAFETY: Closing handle on failed wait.
             let _ = unsafe { CloseHandle(handle) };
-            return Err(format!("等待 Access_EC 互斥体超时: {:?}", wait));
+            if wait == WAIT_TIMEOUT {
+                return Err("EC 互斥体被占用（请先退出旧版 ecc）".to_owned());
+            }
+            return Err(format!("等待 Access_EC 互斥体失败: {:?}", wait));
         }
         Ok(handle)
     }

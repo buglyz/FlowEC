@@ -212,6 +212,7 @@ pub struct FanUiSnapshot {
     pub manual_speed: i32,
     pub oem_released: bool,
     pub hardware_ready: bool,
+    pub hardware_error: Option<String>,
     pub dashboard_url: String,
     pub presets: Vec<(String, String)>,
 }

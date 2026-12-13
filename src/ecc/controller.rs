@@ -36,6 +36,7 @@ pub struct SharedEccState {
     version: AtomicU64,
     oem_released: AtomicBool,
     hardware_ready: AtomicBool,
+    hardware_error: RwLock<Option<String>>,
     write_failed: AtomicBool,
     stop: AtomicBool,
     nudge_lock: Mutex<u64>,
@@ -56,6 +57,7 @@ impl SharedEccState {
             version: AtomicU64::new(1),
             oem_released: AtomicBool::new(false),
             hardware_ready: AtomicBool::new(false),
+            hardware_error: RwLock::new(None),
             write_failed: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             nudge_lock: Mutex::new(0),
@@ -89,6 +91,17 @@ impl SharedEccState {
 
     pub fn is_hardware_ready(&self) -> bool {
         self.hardware_ready.load(Ordering::Relaxed)
+    }
+
+    pub fn hardware_error(&self) -> Option<String> {
+        self.hardware_error.read().ok().and_then(|g| g.clone())
+    }
+
+    fn set_hardware_status(&self, ready: bool, err: Option<String>) {
+        self.hardware_ready.store(ready, Ordering::SeqCst);
+        if let Ok(mut guard) = self.hardware_error.write() {
+            *guard = err;
+        }
     }
 
     pub fn has_write_failure(&self) -> bool {
@@ -270,32 +283,37 @@ impl Drop for FanControllerHandle {
     }
 }
 
-fn run_control_loop(shared: Arc<SharedEccState>) {
-    // Open PawnIO backend (if available). If driver is missing, stay in monitor-only mode cleanly.
-    let device = discover_module_path().and_then(|path| match PawnIoDevice::open(&path) {
+fn try_open_pawnio(shared: &SharedEccState) -> Option<PawnIoDevice> {
+    let Some(path) = discover_module_path() else {
+        shared.set_hardware_status(false, Some("缺少 pawnio/LpcACPIEC.bin".to_owned()));
+        return None;
+    };
+    match PawnIoDevice::open(&path) {
         Ok(dev) => {
             tracing::info!("PawnIO EC 已就绪: {}", path.display());
+            shared.set_hardware_status(true, None);
+            if let Some(status) = nl5::fan_control_status()
+                && status != 0
+            {
+                if nl5::set_fan_control_status(0) {
+                    tracing::info!("已将 NL5 FanControlStatus 置 0，避免原厂 daemon 争抢 EC");
+                } else {
+                    tracing::warn!("无法写入 NL5 FanControlStatus");
+                }
+            }
             Some(dev)
         }
         Err(err) => {
-            tracing::warn!("PawnIO 初始化失败（进入仅监控模式）: {err}");
+            tracing::warn!("PawnIO 初始化失败（将自动重试）: {err}");
+            shared.set_hardware_status(false, Some(err));
             None
         }
-    });
-
-    let hw_ok = device.is_some();
-    shared.hardware_ready.store(hw_ok, Ordering::SeqCst);
-
-    if hw_ok
-        && let Some(status) = nl5::fan_control_status()
-        && status != 0
-    {
-        if nl5::set_fan_control_status(0) {
-            tracing::info!("已将 NL5 FanControlStatus 置 0，避免原厂 daemon 争抢 EC");
-        } else {
-            tracing::warn!("无法写入 NL5 FanControlStatus");
-        }
     }
+}
+
+fn run_control_loop(shared: Arc<SharedEccState>) {
+    let mut device = try_open_pawnio(&shared);
+    let mut last_open_retry = Instant::now();
 
     let mut nudge_seq = shared.nudge_lock.lock().map(|g| *g).unwrap_or(0);
     if shared.wait_interval(POLL_INTERVAL, &mut nudge_seq) && shared.stop.load(Ordering::Relaxed) {
@@ -331,6 +349,12 @@ fn run_control_loop(shared: Arc<SharedEccState>) {
     let expected_cycle = POLL_INTERVAL * (SAMPLES_PER_CYCLE as u32) + EXPECTED_CYCLE_JITTER;
 
     while !shared.stop.load(Ordering::Relaxed) {
+        if device.is_none() && last_open_retry.elapsed() >= Duration::from_secs(5) {
+            last_open_retry = Instant::now();
+            device = try_open_pawnio(&shared);
+        }
+        let hw_ok = device.is_some();
+
         let mut cycle_temps = Vec::with_capacity(SAMPLES_PER_CYCLE);
         let mut interrupted = false;
         let mut max_cpu = -1.0_f64;

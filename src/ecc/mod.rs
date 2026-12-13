@@ -91,6 +91,7 @@ impl EccManager {
             manual_speed: cfg.manual_speed,
             oem_released: self.shared.is_oem_released(),
             hardware_ready: self.shared.is_hardware_ready(),
+            hardware_error: self.shared.hardware_error(),
             dashboard_url: self.dashboard_url().to_owned(),
             presets: cfg.ordered_presets(),
         }

@@ -475,7 +475,15 @@ mod win {
                 (None, Some(g)) => format!(" · {g} RPM"),
                 (None, None) => String::new(),
             };
-            let status_line = to_wide(&format!("当前: {speed_txt}{rpm_txt}"));
+            let status_detail = if !fan.hardware_ready
+                && !fan.oem_released
+                && let Some(ref err) = fan.hardware_error
+            {
+                format!("当前: {err}")
+            } else {
+                format!("当前: {speed_txt}{rpm_txt}")
+            };
+            let status_line = to_wide(&status_detail);
             let _ = AppendMenuW(
                 sub,
                 MF_STRING | MF_GRAYED | MF_DISABLED,

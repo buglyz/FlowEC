@@ -997,7 +997,9 @@ mod win {
         let fan_status = if fan.oem_released {
             "原厂控制".to_owned()
         } else if !fan.hardware_ready {
-            "PawnIO 未就绪".to_owned()
+            fan.hardware_error
+                .clone()
+                .unwrap_or_else(|| "PawnIO 未就绪".to_owned())
         } else if fan.manual_enabled {
             format!("手动 {}%", fan.manual_speed)
         } else if fan.control_mode == "target" {
