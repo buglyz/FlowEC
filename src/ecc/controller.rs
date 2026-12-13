@@ -189,7 +189,7 @@ impl SharedEccState {
     }
 
     fn wait_interval(&self, dur: Duration, last_seq: &mut u64) -> bool {
-        let Ok(mut guard) = self.nudge_lock.lock() else {
+        let Ok(guard) = self.nudge_lock.lock() else {
             thread::sleep(dur);
             return false;
         };
@@ -197,9 +197,9 @@ impl SharedEccState {
             *last_seq = *guard;
             return true;
         }
-        if let Ok((new_guard, _)) = self.nudge_cv.wait_timeout(guard, dur) {
-            guard = new_guard;
-        }
+        let Ok((guard, _)) = self.nudge_cv.wait_timeout(guard, dur) else {
+            return false;
+        };
         if *guard != *last_seq {
             *last_seq = *guard;
             true
