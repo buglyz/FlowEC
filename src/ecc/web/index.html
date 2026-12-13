@@ -1362,7 +1362,25 @@ select {
     }).then(function (res) { return res.ok ? res.json() : handleHttpError(res); });
   }
 
-  function apiPost(url, payload) {
+  function refreshSessionToken() {
+    return fetch('/', { cache: 'no-store' }).then(function (resp) {
+      if (!resp.ok) return false;
+      return resp.text().then(function (html) {
+        var m = html.match(/<meta\s+name=["']ecc-token["']\s+content=["']([^"']+)["']/i);
+        if (m && m[1]) {
+          TOKEN = m[1];
+          var meta = document.querySelector('meta[name="ecc-token"]');
+          if (meta) meta.setAttribute('content', TOKEN);
+          return true;
+        }
+        return false;
+      });
+    }, function () {
+      return false;
+    });
+  }
+
+  function apiPost(url, payload, retried) {
     return fetch(url, {
       method: 'POST',
       cache: 'no-store',
@@ -1371,7 +1389,15 @@ select {
         'X-ECC-Token': TOKEN
       },
       body: JSON.stringify(payload || {})
-    }).then(function (res) { return res.ok ? res.json() : handleHttpError(res); });
+    }).then(function (res) {
+      if (res.status === 403 && !retried) {
+        return refreshSessionToken().then(function (ok) {
+          if (ok) return apiPost(url, payload, true);
+          return handleHttpError(res);
+        });
+      }
+      return res.ok ? res.json() : handleHttpError(res);
+    });
   }
 
   var writeQueue = Promise.resolve();
@@ -2583,9 +2609,24 @@ select {
 
     ['targetTemp', 'targetHysteresis', 'targetKP'].forEach(function (id) {
       var el = $(id);
-      el.addEventListener('change', function () { submitTargetParamChange(id); });
+      var debounceTimer = 0;
+      el.addEventListener('input', function () {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(function () {
+          var v = parseFloat(el.value);
+          if (isFinite(v)) submitTargetParamChange(id);
+        }, 600);
+      });
+      el.addEventListener('change', function () {
+        clearTimeout(debounceTimer);
+        submitTargetParamChange(id);
+      });
       el.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter') { ev.preventDefault(); el.blur(); }
+        if (ev.key === 'Enter') {
+          clearTimeout(debounceTimer);
+          ev.preventDefault();
+          el.blur();
+        }
       });
     });
 

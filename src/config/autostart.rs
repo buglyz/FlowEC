@@ -7,8 +7,8 @@ const LEGACY_RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run"
 #[cfg(windows)]
 const LEGACY_RUN_VALUE: &str = "TrafficMonitorRS";
 
-/// Configure or remove the elevated Windows Scheduled Task (`ONLOGON` + `HIGHEST`)
-/// so TrafficMonitor-ECC starts on logon without UAC prompts.
+/// Configure or remove the elevated Windows Scheduled Task (`ONLOGON` + `HighestAvailable`)
+/// via Task Scheduler XML so laptops run cleanly on battery with no 72h execution time limit.
 #[cfg(windows)]
 pub fn set_auto_start(enabled: bool) -> AppResult<()> {
     use std::os::windows::process::CommandExt;
@@ -20,13 +20,24 @@ pub fn set_auto_start(enabled: bool) -> AppResult<()> {
 
     if enabled {
         let exe_path = std::env::current_exe()?;
-        let tr = format!("\"{}\"", exe_path.display());
+        let exe_str = exe_path.display().to_string();
+        let work_dir = exe_path
+            .parent()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        let xml = build_task_xml(&exe_str, &work_dir);
+        let tmp_xml = std::env::temp_dir().join(format!(
+            "traffic-monitor-ecc-task-{}.xml",
+            std::process::id()
+        ));
+        std::fs::write(&tmp_xml, xml)?;
+        let xml_path = tmp_xml.display().to_string();
         let output = Command::new("schtasks.exe")
-            .args([
-                "/Create", "/TN", TASK_NAME, "/TR", &tr, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F",
-            ])
+            .args(["/Create", "/TN", TASK_NAME, "/XML", &xml_path, "/F"])
             .creation_flags(CREATE_NO_WINDOW.0)
-            .output()?;
+            .output();
+        let _ = std::fs::remove_file(&tmp_xml);
+        let output = output?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
             return Err(AppError::Win32(format!("schtasks /Create 失败: {stderr}")));
@@ -46,6 +57,54 @@ pub fn set_auto_start(enabled: bool) -> AppResult<()> {
         }
         Ok(())
     }
+}
+
+#[cfg(windows)]
+fn build_task_xml(exe_path: &str, work_dir: &str) -> String {
+    let exe = escape_xml(exe_path);
+    let dir = escape_xml(work_dir);
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{exe}</Command>
+      <WorkingDirectory>{dir}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"#
+    )
+}
+
+#[cfg(windows)]
+fn escape_xml(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
 }
 
 /// Query whether the elevated logon scheduled task is registered.

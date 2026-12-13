@@ -107,10 +107,13 @@ impl EccConfig {
         }
         let body = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, body)?;
-        if let Err(err) = fs::rename(&tmp, path) {
+        fs::write(&tmp, &body)?;
+        if fs::rename(&tmp, path).is_err() {
             let _ = fs::remove_file(path);
-            fs::rename(&tmp, path).map_err(|_| err)?;
+            if fs::rename(&tmp, path).is_err() {
+                let _ = fs::remove_file(&tmp);
+                fs::write(path, &body)?;
+            }
         }
         Ok(())
     }

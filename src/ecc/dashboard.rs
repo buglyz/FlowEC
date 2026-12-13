@@ -199,9 +199,9 @@ struct UpdateConfigRequest {
     #[serde(default, deserialize_with = "deserialize_opt_curve")]
     curve: Option<Vec<Point>>,
     #[serde(default)]
-    strategy: String,
+    strategy: Option<String>,
     #[serde(default)]
-    control_mode: String,
+    control_mode: Option<String>,
     target_temp: Option<f64>,
     target_hysteresis: Option<f64>,
     target_kp: Option<f64>,
@@ -213,9 +213,9 @@ struct UpdateConfigRequest {
     manual_enabled: Option<bool>,
     manual_speed: Option<i32>,
     #[serde(default)]
-    theme: String,
+    theme: Option<String>,
     #[serde(default)]
-    time_entry: String,
+    time_entry: Option<String>,
 }
 
 fn deserialize_opt_curve<'de, D>(deserializer: D) -> Result<Option<Vec<Point>>, D::Error>
@@ -240,10 +240,14 @@ fn handle_config(
         return Err((405, "method not allowed".to_owned()));
     }
     let body: UpdateConfigRequest = read_json_body(req)?;
-    if !body.strategy.is_empty() && !valid_strategy(&body.strategy) {
+    let strategy = body.strategy.unwrap_or_default();
+    let control_mode = body.control_mode.unwrap_or_default();
+    let theme = body.theme.unwrap_or_default();
+    let time_entry = body.time_entry.unwrap_or_default();
+    if !strategy.is_empty() && !valid_strategy(&strategy) {
         return Err((400, "invalid strategy".to_owned()));
     }
-    if !body.control_mode.is_empty() && !valid_control_mode(&body.control_mode) {
+    if !control_mode.is_empty() && !valid_control_mode(&control_mode) {
         return Err((400, "invalid control_mode".to_owned()));
     }
 
@@ -254,11 +258,11 @@ fn handle_config(
             {
                 cfg.curve = curve;
             }
-            if !body.strategy.is_empty() {
-                cfg.strategy = body.strategy;
+            if !strategy.is_empty() {
+                cfg.strategy = strategy;
             }
-            if !body.control_mode.is_empty() {
-                cfg.control_mode = body.control_mode;
+            if !control_mode.is_empty() {
+                cfg.control_mode = control_mode;
             }
             if let Some(v) = body.target_temp {
                 cfg.target_temp = v;
@@ -290,10 +294,10 @@ fn handle_config(
             if let Some(v) = body.manual_enabled {
                 cfg.manual_enabled = v;
             }
-            if body.theme == "light" || body.theme == "dark" {
-                cfg.theme = body.theme;
+            if theme == "light" || theme == "dark" {
+                cfg.theme = theme;
             }
-            if let Ok(m) = body.time_entry.trim().parse::<i32>() {
+            if let Ok(m) = time_entry.trim().parse::<i32>() {
                 cfg.time_entry = m.clamp(1, 480).to_string();
             }
             Ok(())
@@ -306,11 +310,11 @@ fn handle_config(
 #[derive(Deserialize)]
 struct PresetRequest {
     #[serde(default)]
-    action: String,
+    action: Option<String>,
     #[serde(default)]
-    key: String,
+    key: Option<String>,
     #[serde(default)]
-    label: String,
+    label: Option<String>,
 }
 
 fn handle_preset(
@@ -322,20 +326,23 @@ fn handle_preset(
         return Err((405, "method not allowed".to_owned()));
     }
     let body: PresetRequest = read_json_body(req)?;
-    let action = if body.action.is_empty() {
+    let action_str = body.action.unwrap_or_default();
+    let key = body.key.unwrap_or_default();
+    let label = body.label.unwrap_or_default();
+    let action = if action_str.is_empty() {
         "apply"
     } else {
-        body.action.as_str()
+        action_str.as_str()
     };
 
     let updated = shared
         .update_config(|cfg| {
             let ok = match action {
-                "apply" => cfg.apply_preset(&body.key),
-                "save" => cfg.save_preset(&body.key),
-                "add" => cfg.add_preset(&body.label),
-                "restore" => cfg.restore_preset(&body.key),
-                "delete" => cfg.delete_preset(&body.key),
+                "apply" => cfg.apply_preset(&key),
+                "save" => cfg.save_preset(&key),
+                "add" => cfg.add_preset(&label),
+                "restore" => cfg.restore_preset(&key),
+                "delete" => cfg.delete_preset(&key),
                 _ => return Err("unknown preset action".to_owned()),
             };
             if ok {
