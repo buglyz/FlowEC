@@ -1001,7 +1001,10 @@ mod win {
         } else if fan.manual_enabled {
             format!("手动 {}%", fan.manual_speed)
         } else if fan.control_mode == "target" {
-            format!("目标温度 ({})", format_item_value_for(DisplayItem::FanSpeed, snap, cfg, false))
+            format!(
+                "目标温度 ({})",
+                format_item_value_for(DisplayItem::FanSpeed, snap, cfg, false)
+            )
         } else {
             format!(
                 "{} ({})",

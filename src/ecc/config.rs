@@ -324,9 +324,7 @@ fn normalize_presets(raw: BTreeMap<String, PresetConfig>) -> BTreeMap<String, Pr
             continue;
         }
         let def = defaults.get(&key);
-        let fallback_strategy = def
-            .map(|d| d.strategy.as_str())
-            .unwrap_or(DEFAULT_STRATEGY);
+        let fallback_strategy = def.map(|d| d.strategy.as_str()).unwrap_or(DEFAULT_STRATEGY);
         let label_src = if preset.label.trim().is_empty() {
             def.map(|d| d.label.as_str()).unwrap_or(key.as_str())
         } else {

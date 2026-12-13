@@ -78,15 +78,8 @@ mod win {
 
         let bytes = value.to_le_bytes();
         // SAFETY: `bytes` is a 4-byte little-endian DWORD buffer for `REG_DWORD`.
-        let set_res = unsafe {
-            RegSetValueExW(
-                hkey,
-                PCWSTR(name_w.as_ptr()),
-                0,
-                REG_DWORD,
-                Some(&bytes),
-            )
-        };
+        let set_res =
+            unsafe { RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), 0, REG_DWORD, Some(&bytes)) };
         // SAFETY: `hkey` was opened successfully above.
         let _ = unsafe { RegCloseKey(hkey) };
         set_res.is_ok()

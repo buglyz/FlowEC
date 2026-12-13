@@ -519,7 +519,12 @@ mod win {
             let curve_w = to_wide("自动曲线模式");
             let _ = AppendMenuW(
                 sub,
-                MF_STRING | if curve_checked { MF_CHECKED } else { MF_UNCHECKED },
+                MF_STRING
+                    | if curve_checked {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    },
                 CMD_ECC_MODE_CURVE as usize,
                 PCWSTR(curve_w.as_ptr()),
             );
@@ -529,7 +534,12 @@ mod win {
             let target_w = to_wide("目标温度模式");
             let _ = AppendMenuW(
                 sub,
-                MF_STRING | if target_checked { MF_CHECKED } else { MF_UNCHECKED },
+                MF_STRING
+                    | if target_checked {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    },
                 CMD_ECC_MODE_TARGET as usize,
                 PCWSTR(target_w.as_ptr()),
             );
@@ -563,7 +573,12 @@ mod win {
             let oem_w = to_wide("释放控制权（交还原厂 EC）");
             let _ = AppendMenuW(
                 sub,
-                MF_STRING | if fan.oem_released { MF_CHECKED } else { MF_UNCHECKED },
+                MF_STRING
+                    | if fan.oem_released {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    },
                 CMD_ECC_RELEASE_OEM as usize,
                 PCWSTR(oem_w.as_ptr()),
             );
@@ -656,9 +671,9 @@ mod win {
 
 #[cfg(windows)]
 pub use win::{
-    CMD_ADAPTER_BASE, CMD_ADAPTER_MAX, CMD_ECC_MANUAL_BASE, CMD_ECC_MANUAL_MAX,
-    CMD_ECC_MODE_CURVE, CMD_ECC_MODE_TARGET, CMD_ECC_OPEN_WEB, CMD_ECC_PRESET_BASE,
-    CMD_ECC_PRESET_MAX, CMD_ECC_RELEASE_OEM, CMD_PLUGIN_CMD_BASE, CMD_PLUGIN_CMD_MAX,
-    CMD_PLUGIN_CTX_DETAIL, CMD_PLUGIN_CTX_OPTIONS, ECC_MANUAL_STEPS, TrayIcon, WM_TRAY_CALLBACK,
-    show_main_context_menu, show_taskbar_context_menu,
+    CMD_ADAPTER_BASE, CMD_ADAPTER_MAX, CMD_ECC_MANUAL_BASE, CMD_ECC_MANUAL_MAX, CMD_ECC_MODE_CURVE,
+    CMD_ECC_MODE_TARGET, CMD_ECC_OPEN_WEB, CMD_ECC_PRESET_BASE, CMD_ECC_PRESET_MAX,
+    CMD_ECC_RELEASE_OEM, CMD_PLUGIN_CMD_BASE, CMD_PLUGIN_CMD_MAX, CMD_PLUGIN_CTX_DETAIL,
+    CMD_PLUGIN_CTX_OPTIONS, ECC_MANUAL_STEPS, TrayIcon, WM_TRAY_CALLBACK, show_main_context_menu,
+    show_taskbar_context_menu,
 };

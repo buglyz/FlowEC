@@ -23,24 +23,13 @@ pub fn set_auto_start(enabled: bool) -> AppResult<()> {
         let tr = format!("\"{}\"", exe_path.display());
         let output = Command::new("schtasks.exe")
             .args([
-                "/Create",
-                "/TN",
-                TASK_NAME,
-                "/TR",
-                &tr,
-                "/SC",
-                "ONLOGON",
-                "/RL",
-                "HIGHEST",
-                "/F",
+                "/Create", "/TN", TASK_NAME, "/TR", &tr, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F",
             ])
             .creation_flags(CREATE_NO_WINDOW.0)
             .output()?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-            return Err(AppError::Win32(format!(
-                "schtasks /Create 失败: {stderr}"
-            )));
+            return Err(AppError::Win32(format!("schtasks /Create 失败: {stderr}")));
         }
         Ok(())
     } else {
@@ -53,9 +42,7 @@ pub fn set_auto_start(enabled: bool) -> AppResult<()> {
             .output()?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-            return Err(AppError::Win32(format!(
-                "schtasks /Delete 失败: {stderr}"
-            )));
+            return Err(AppError::Win32(format!("schtasks /Delete 失败: {stderr}")));
         }
         Ok(())
     }

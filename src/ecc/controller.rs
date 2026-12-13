@@ -43,11 +43,7 @@ pub struct SharedEccState {
 }
 
 impl SharedEccState {
-    pub fn new(
-        cfg: EccConfig,
-        config_path: PathBuf,
-        runtime_paths: RuntimePathsInfo,
-    ) -> Arc<Self> {
+    pub fn new(cfg: EccConfig, config_path: PathBuf, runtime_paths: RuntimePathsInfo) -> Arc<Self> {
         Arc::new(Self {
             config_path,
             runtime_paths,
@@ -72,17 +68,11 @@ impl SharedEccState {
     }
 
     pub fn config_snapshot(&self) -> EccConfig {
-        self.cfg
-            .read()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.cfg.read().map(|g| g.clone()).unwrap_or_default()
     }
 
     pub fn latest_snapshot(&self) -> LatestSnapshot {
-        self.latest
-            .read()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.latest.read().map(|g| g.clone()).unwrap_or_default()
     }
 
     pub fn rpms_snapshot(&self) -> (Option<u16>, Option<u16>) {
@@ -174,8 +164,7 @@ impl SharedEccState {
     }
 
     pub fn is_loop_healthy(&self, start: DateTime<Local>) -> bool {
-        if self.oem_released.load(Ordering::Relaxed)
-            || !self.hardware_ready.load(Ordering::Relaxed)
+        if self.oem_released.load(Ordering::Relaxed) || !self.hardware_ready.load(Ordering::Relaxed)
         {
             return true;
         }
@@ -370,7 +359,9 @@ fn run_control_loop(shared: Arc<SharedEccState>) {
             {
                 last_oem_check = Instant::now();
                 if nl5::fan_control_status() == Some(1) {
-                    tracing::warn!("检测到原厂 ControlCenter 重新接管风扇控制，ECC 暂停写入并释放 0xFF");
+                    tracing::warn!(
+                        "检测到原厂 ControlCenter 重新接管风扇控制，ECC 暂停写入并释放 0xFF"
+                    );
                     shared.oem_released.store(true, Ordering::SeqCst);
                     if let Some(ref dev) = device {
                         let _ = dev.release_fans();
@@ -385,11 +376,7 @@ fn run_control_loop(shared: Arc<SharedEccState>) {
             if let Ok(mut guard) = shared.ec_cpu_temp.write() {
                 *guard = ec_cpu.map(|v| v as f32);
             }
-            let (ext_cpu, ext_gpu) = shared
-                .ext_temps
-                .lock()
-                .map(|g| *g)
-                .unwrap_or((None, None));
+            let (ext_cpu, ext_gpu) = shared.ext_temps.lock().map(|g| *g).unwrap_or((None, None));
             let cpu_temp = ec_cpu.or(ext_cpu);
             let gpu_temp = ext_gpu;
 
@@ -462,7 +449,8 @@ fn run_control_loop(shared: Arc<SharedEccState>) {
 
         let elapsed = cycle_start.elapsed();
         let drifted = elapsed.abs_diff(expected_cycle) > LOOP_DRIFT_TOLERANCE;
-        let heartbeat_due = last_write_inst.elapsed() >= Duration::from_secs(HEARTBEAT_INTERVAL_SECS);
+        let heartbeat_due =
+            last_write_inst.elapsed() >= Duration::from_secs(HEARTBEAT_INTERVAL_SECS);
         let cfg = shared.config_snapshot();
         let cur_version = shared.version.load(Ordering::SeqCst);
         let mut avg_temp: Option<f64> = None;
@@ -471,7 +459,9 @@ fn run_control_loop(shared: Arc<SharedEccState>) {
         let panic_now = cfg.manual_speed_opt().is_none() && panic_temp_reached(max_cpu, max_gpu);
         if panic_now {
             if !safety_hold {
-                tracing::warn!("高温保护触发: CPU={max_cpu:.1} GPU={max_gpu:.1}，释放 EC 上限 0xFF");
+                tracing::warn!(
+                    "高温保护触发: CPU={max_cpu:.1} GPU={max_gpu:.1}，释放 EC 上限 0xFF"
+                );
             }
             safety_hold = true;
         }
@@ -509,7 +499,8 @@ fn run_control_loop(shared: Arc<SharedEccState>) {
                     average(&cycle_temps)
                 };
                 avg_temp = Some(ctrl_temp);
-                target = target_control_step(current_speed, ctrl_temp, cfg.target_config(), applied);
+                target =
+                    target_control_step(current_speed, ctrl_temp, cfg.target_config(), applied);
                 last_committed_temp = None;
             } else if !cycle_temps.is_empty() {
                 if no_temp_cycles >= NO_TEMP_FAILSAFE_CYCLES {

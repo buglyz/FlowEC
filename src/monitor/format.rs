@@ -287,11 +287,9 @@ pub fn format_item_value_for(
             cfg.general.temperature_unit,
             p.separate_value_unit_with_space,
         ),
-        DisplayItem::FanSpeed => format_fan_speed(
-            &snap.fan,
-            p.hide_percent,
-            p.separate_value_unit_with_space,
-        ),
+        DisplayItem::FanSpeed => {
+            format_fan_speed(&snap.fan, p.hide_percent, p.separate_value_unit_with_space)
+        }
         DisplayItem::FanRpm => format_fan_rpm(&snap.fan, p.separate_value_unit_with_space),
     }
 }

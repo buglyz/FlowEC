@@ -106,7 +106,9 @@ fn handle_request(
     let (path, query) = split_url(&raw_url);
     let method = req.method().clone();
 
-    let host = header_value(&req, "host").unwrap_or_default().to_ascii_lowercase();
+    let host = header_value(&req, "host")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     if !allowed_hosts.iter().any(|h| h == &host) {
         respond_text(req, 403, "invalid host");
         return;
@@ -470,7 +472,10 @@ fn generate_session_token() -> String {
     // SAFETY: Filling stack byte array using OS CSPRNG.
     let ok = unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.is_ok();
     if !ok {
-        let fallback = Local::now().timestamp_nanos_opt().unwrap_or(0).to_le_bytes();
+        let fallback = Local::now()
+            .timestamp_nanos_opt()
+            .unwrap_or(0)
+            .to_le_bytes();
         bytes[..8].copy_from_slice(&fallback);
     }
     to_hex(&bytes)
@@ -479,7 +484,10 @@ fn generate_session_token() -> String {
 #[cfg(not(windows))]
 fn generate_session_token() -> String {
     let mut bytes = [0u8; 32];
-    let now = Local::now().timestamp_nanos_opt().unwrap_or(0).to_le_bytes();
+    let now = Local::now()
+        .timestamp_nanos_opt()
+        .unwrap_or(0)
+        .to_le_bytes();
     bytes[..8].copy_from_slice(&now);
     to_hex(&bytes)
 }
