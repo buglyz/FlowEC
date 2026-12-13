@@ -208,6 +208,7 @@ impl SharedEccState {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn record_sample(
         &self,
         cpu: Option<f64>,

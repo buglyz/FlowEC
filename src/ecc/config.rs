@@ -368,15 +368,17 @@ mod tests {
 
     #[test]
     fn normalizes_duplicate_temps_and_preserves_builtins() {
-        let mut cfg = EccConfig::default();
-        cfg.curve = vec![
-            [50.0, 30.0],
-            [50.0, 40.0],
-            [70.0, 60.0],
-            [80.0, 85.0],
-            [90.0, 100.0],
-        ];
-        cfg.presets.clear();
+        let cfg = EccConfig {
+            curve: vec![
+                [50.0, 30.0],
+                [50.0, 40.0],
+                [70.0, 60.0],
+                [80.0, 85.0],
+                [90.0, 100.0],
+            ],
+            presets: BTreeMap::new(),
+            ..EccConfig::default()
+        };
         let norm = cfg.normalized();
         assert!(norm.curve[1][0] > norm.curve[0][0]);
         assert!(norm.presets.contains_key("silent"));
