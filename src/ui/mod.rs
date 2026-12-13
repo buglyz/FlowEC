@@ -725,6 +725,7 @@ mod app {
                 }
                 ID_OPTIONS | ID_OPTIONS2 => {
                     let init_tab = if cmd as u16 == ID_OPTIONS2 { 1 } else { 0 };
+                    self.cfg.general.auto_start = autostart::is_auto_start_enabled();
                     let pitems: Vec<(String, String)> = self
                         .plugins
                         .items
@@ -761,7 +762,7 @@ mod app {
                     "https://github.com/zhongyang219/TrafficMonitor/blob/master/UpdateLog/update_log.md",
                 ),
                 ID_CHECK_UPDATE => {
-                    open_url_or_file("https://github.com/buglyz/traffic-monitor-rs/releases")
+                    open_url_or_file("https://github.com/buglyz/traffic-monitor-ecc/releases")
                 }
                 ID_APP_ABOUT => show_about_dialog(self.hwnd),
                 ID_APP_EXIT => {
