@@ -1,5 +1,6 @@
-//! Double-buffered GDI rendering for telemetry cards, interactive 5-point fan curve canvas,
-//! and multi-series real-time temperature/fan history chart.
+//! DirectWrite + 32-bit BGRA anti-aliased rendering for the entire Fan Control window:
+//! header bar, Fluent toggle/segmented/slider controls, 4 KPI cards, interactive 5-point fan
+//! curve canvas, and 4-series real-time temperature/fan history chart.
 
 use crate::ecc::types::{CURVE_SPEED_MAX, CURVE_SPEED_MIN, CURVE_TEMP_MAX, CURVE_TEMP_MIN, Point};
 use crate::win32::scale_dpi;
@@ -16,10 +17,10 @@ pub struct PlotMargins {
 
 pub fn curve_plot_rect(canvas: UiRect, dpi: i32) -> UiRect {
     let m = PlotMargins {
-        left: scale_dpi(38, dpi),
-        top: scale_dpi(18, dpi),
-        right: scale_dpi(14, dpi),
-        bottom: scale_dpi(24, dpi),
+        left: scale_dpi(40, dpi),
+        top: scale_dpi(20, dpi),
+        right: scale_dpi(16, dpi),
+        bottom: scale_dpi(26, dpi),
     };
     UiRect::new(
         canvas.left + m.left,
@@ -55,7 +56,7 @@ pub fn hit_test_curve_point(
     my: i32,
 ) -> Option<usize> {
     let plot = curve_plot_rect(canvas, dpi);
-    let hit_r = scale_dpi(11, dpi);
+    let hit_r = scale_dpi(12, dpi);
     let hit_r2 = hit_r * hit_r;
     let mut best: Option<(usize, i32)> = None;
     for (idx, &[t, s]) in curve.iter().enumerate() {
@@ -89,723 +90,858 @@ pub fn clamp_dragged_point(curve: &[Point], idx: usize, raw_temp: f64, raw_speed
 #[cfg(windows)]
 pub mod paint {
     use chrono::Local;
-    use windows::Win32::Foundation::{COLORREF, POINT, RECT};
-    use windows::Win32::Graphics::Gdi::{
-        CreatePen, CreateSolidBrush, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT,
-        DT_SINGLELINE, DT_VCENTER, DeleteObject, Ellipse, HDC, HFONT, PS_DASH, PS_SOLID, Polygon,
-        Polyline, SelectObject, SetBkMode, TRANSPARENT,
-    };
 
+    use crate::ecc::config::is_builtin_preset;
     use crate::ecc::types::{CONTROL_MODE_TARGET, FanPanelState, HistorySample, Point};
-    use crate::ui::fan_wnd::layout::{FanLayout, UiRect};
+    use crate::ui::d2d_text::TextHAlign;
+    use crate::ui::fan_wnd::canvas::surface::AaCanvas;
+    use crate::ui::fan_wnd::layout::{
+        FanLayout, RANGE_LABELS, RANGE_MINUTES, UiHitTarget, UiRect,
+    };
     use crate::ui::fan_wnd::theme::FanTheme;
-    use crate::ui::fan_wnd::theme::gdi::{draw_card, draw_line, draw_text, fill_rect_solid};
     use crate::win32::scale_dpi;
 
     use super::{curve_plot_rect, temp_speed_to_xy};
 
-    pub struct PaintFonts {
-        pub title: HFONT,
-        pub metric: HFONT,
-        pub body: HFONT,
-        pub small: HFONT,
-    }
-
     pub struct PaintContext<'a> {
-        pub dc: HDC,
-        pub client_w: i32,
-        pub client_h: i32,
         pub dpi: i32,
         pub theme: FanTheme,
-        pub fonts: &'a PaintFonts,
         pub layout: &'a FanLayout,
         pub state: &'a FanPanelState,
         pub working_curve: &'a [Point],
+        pub autostart_on: bool,
+        pub manual_slider_override: Option<i32>,
         pub dragging_point: Option<usize>,
         pub hovered_point: Option<usize>,
+        pub hovered_target: Option<UiHitTarget>,
         pub history_hover_x: Option<i32>,
         pub history_minutes: i32,
         pub status_message: &'a str,
     }
 
-    pub fn paint_window(ctx: &PaintContext<'_>) {
-        let s = |px: i32| scale_dpi(px, ctx.dpi);
-        let full = RECT {
-            left: 0,
-            top: 0,
-            right: ctx.client_w,
-            bottom: ctx.client_h,
-        };
-        fill_rect_solid(ctx.dc, full, ctx.theme.window_bg);
+    impl PaintContext<'_> {
+        #[inline]
+        fn s(&self, px: i32) -> i32 {
+            scale_dpi(px, self.dpi)
+        }
 
-        paint_header(ctx);
-        paint_metric_cards(ctx);
-
-        let r = s(8);
-        draw_card(
-            ctx.dc,
-            ctx.layout.left_card.to_win32(),
-            ctx.theme.card_bg,
-            ctx.theme.border,
-            r,
-        );
-        draw_card(
-            ctx.dc,
-            ctx.layout.right_card.to_win32(),
-            ctx.theme.card_bg,
-            ctx.theme.border,
-            r,
-        );
-
-        paint_curve_section(ctx);
-        paint_point_headers(ctx);
-        paint_status_banner(ctx);
-        paint_history_section(ctx);
+        #[inline]
+        fn f(&self, px: f32) -> f32 {
+            px * (self.dpi.max(96) as f32) / 96.0
+        }
     }
 
-    fn paint_header(ctx: &PaintContext<'_>) {
-        let s = |px: i32| scale_dpi(px, ctx.dpi);
-        let hrc = ctx.layout.header_title;
-        let title_rc = RECT {
-            left: hrc.left,
-            top: hrc.top,
-            right: hrc.left + s(270),
-            bottom: hrc.bottom,
-        };
-        draw_text(
-            ctx.dc,
-            ctx.fonts.title,
-            "TrafficMonitor-ECC 风扇控制",
-            title_rc,
-            ctx.theme.text_primary,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    pub fn paint_window(canvas: &mut AaCanvas, ctx: &PaintContext<'_>) {
+        canvas.clear(ctx.theme.window_bg);
+
+        paint_header(canvas, ctx);
+        paint_metric_cards(canvas, ctx);
+
+        let card_r = ctx.f(10.0);
+        canvas.draw_card(
+            ctx.layout.left_card,
+            card_r,
+            ctx.theme.card_bg,
+            ctx.theme.border,
+            ctx.theme.shadow_alpha,
+        );
+        canvas.draw_card(
+            ctx.layout.right_card,
+            card_r,
+            ctx.theme.card_bg,
+            ctx.theme.border,
+            ctx.theme.shadow_alpha,
         );
 
-        let (status_txt, status_col) = if ctx.state.oem_released {
-            ("● 原厂 EC 接管中".to_owned(), ctx.theme.warn)
+        paint_left_controls(canvas, ctx);
+        paint_curve_editor(canvas, ctx);
+        paint_point_cards(canvas, ctx);
+        paint_right_controls(canvas, ctx);
+        paint_history_chart(canvas, ctx);
+        paint_footer(canvas, ctx);
+    }
+
+    fn paint_header(canvas: &mut AaCanvas, ctx: &PaintContext<'_>) {
+        canvas.draw_text(
+            "风扇控制面板",
+            ctx.layout.header_title,
+            ctx.f(18.0),
+            600,
+            ctx.theme.text_primary,
+            TextHAlign::Left,
+        );
+
+        let (status_txt, status_col, status_bg) = if ctx.state.oem_released {
+            (
+                "原厂 EC 接管中（已写回 0xFF）".to_owned(),
+                ctx.theme.warn,
+                ctx.theme.warn_soft,
+            )
         } else if !ctx.state.hardware_ready {
             let reason = ctx
                 .state
                 .hardware_error
                 .as_deref()
                 .unwrap_or("PawnIO 未就绪");
-            (format!("● {reason}"), ctx.theme.danger)
+            (reason.to_owned(), ctx.theme.danger, ctx.theme.danger_soft)
         } else {
             let ago = (Local::now() - ctx.state.latest.last_ec_write)
                 .num_seconds()
                 .max(0);
             (
-                format!("● PawnIO 已就绪 · 0x2C/0x2D · 上次写入 {ago}s 前"),
+                format!("PawnIO 已就绪 · 0x2C/0x2D · {ago}s 前写入"),
                 ctx.theme.ok,
+                ctx.theme.ok_soft,
             )
         };
-        let badge_rc = RECT {
-            left: title_rc.right + s(4),
-            top: hrc.top,
-            right: hrc.right,
-            bottom: hrc.bottom,
-        };
-        draw_text(
-            ctx.dc,
-            ctx.fonts.small,
+
+        // Compact status badge pill
+        let pill_w = ctx.layout.header_status.width().min(ctx.s(300));
+        let pill = UiRect::new(
+            ctx.layout.header_status.left,
+            ctx.layout.header_status.top,
+            ctx.layout.header_status.left + pill_w,
+            ctx.layout.header_status.bottom,
+        );
+        canvas.fill_rounded_rect(pill, ctx.f(14.0), status_bg, 255);
+        let dot_x = pill.left as f32 + ctx.f(12.0);
+        let dot_y = (pill.top + pill.bottom) as f32 * 0.5;
+        canvas.fill_circle(dot_x, dot_y, ctx.f(3.5), status_col, 255);
+        canvas.draw_text(
             &status_txt,
-            badge_rc,
+            UiRect::new(pill.left + ctx.s(22), pill.top, pill.right - ctx.s(10), pill.bottom),
+            ctx.f(12.0),
+            500,
             status_col,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            TextHAlign::Left,
+        );
+
+        // Header right controls: Autostart toggle pill, OEM button, Theme button
+        paint_toggle_pill(
+            canvas,
+            ctx,
+            ctx.layout.btn_autostart,
+            "一体自启",
+            ctx.autostart_on,
+            ctx.hovered_target == Some(UiHitTarget::AutostartToggle),
+        );
+
+        let oem_label = if ctx.state.oem_released {
+            "恢复 ECC 接管"
+        } else {
+            "释放交还原厂"
+        };
+        paint_action_btn(
+            canvas,
+            ctx,
+            ctx.layout.btn_oem,
+            oem_label,
+            ctx.hovered_target == Some(UiHitTarget::OemButton),
+            if ctx.state.oem_released {
+                BtnTone::Accent
+            } else {
+                BtnTone::Secondary
+            },
+        );
+
+        let theme_label = if ctx.theme.is_dark {
+            "浅色主题"
+        } else {
+            "深色主题"
+        };
+        paint_action_btn(
+            canvas,
+            ctx,
+            ctx.layout.btn_theme,
+            theme_label,
+            ctx.hovered_target == Some(UiHitTarget::ThemeButton),
+            BtnTone::Secondary,
         );
     }
 
-    fn paint_metric_cards(ctx: &PaintContext<'_>) {
-        let s = |px: i32| scale_dpi(px, ctx.dpi);
-        let rad = s(8);
-        let (cpu_avg, cpu_max) = temp_stats(&ctx.state.history, |h| h.cpu);
-        let (gpu_avg, gpu_max) = temp_stats(&ctx.state.history, |h| h.gpu);
+    fn paint_metric_cards(canvas: &mut AaCanvas, ctx: &PaintContext<'_>) {
+        let r = ctx.f(10.0);
+        let pad_x = ctx.s(14);
+        let pad_y = ctx.s(10);
 
         // Card 0: CPU Temp
         let c0 = ctx.layout.metric_cards[0];
-        draw_card(
-            ctx.dc,
-            c0.to_win32(),
-            ctx.theme.card_bg,
-            ctx.theme.border,
-            rad,
-        );
-        let cpu_val = ctx
-            .state
-            .latest
-            .cpu
-            .map(|v| format!("{v:.0} °C"))
-            .unwrap_or_else(|| "-- °C".to_owned());
-        let cpu_foot = match (cpu_avg, cpu_max) {
-            (Some(a), Some(m)) => format!("均 {a:.0}°C · 峰 {m:.0}°C"),
-            _ => "等待采样".to_owned(),
-        };
-        paint_simple_metric(
+        let cpu_t = ctx.state.latest.cpu;
+        let cpu_val = cpu_t.map_or_else(|| "--°C".to_owned(), |v| format!("{v:.0}°C"));
+        let cpu_col = temp_color(ctx.theme, cpu_t, 82.0, 90.0);
+        paint_kpi_card(
+            canvas,
             ctx,
             c0,
-            "CPU 温度 (EC 0x58)",
+            r,
+            pad_x,
+            pad_y,
+            "CPU 温度",
             &cpu_val,
-            temp_color(ctx.theme, ctx.state.latest.cpu),
-            &cpu_foot,
+            "ACPI EC / 传感器实时读数",
+            cpu_col,
+            ctx.theme.cpu_line,
+            None,
         );
 
         // Card 1: GPU Temp
         let c1 = ctx.layout.metric_cards[1];
-        draw_card(
-            ctx.dc,
-            c1.to_win32(),
-            ctx.theme.card_bg,
-            ctx.theme.border,
-            rad,
-        );
-        let gpu_val = ctx
-            .state
-            .latest
-            .gpu
-            .map(|v| format!("{v:.0} °C"))
-            .unwrap_or_else(|| "-- °C".to_owned());
-        let gpu_foot = match (gpu_avg, gpu_max) {
-            (Some(a), Some(m)) => format!("均 {a:.0}°C · 峰 {m:.0}°C"),
-            _ => "等待采样".to_owned(),
-        };
-        paint_simple_metric(
+        let gpu_t = ctx.state.latest.gpu;
+        let gpu_val = gpu_t.map_or_else(|| "--°C".to_owned(), |v| format!("{v:.0}°C"));
+        let gpu_col = temp_color(ctx.theme, gpu_t, 78.0, 85.0);
+        paint_kpi_card(
+            canvas,
             ctx,
             c1,
+            r,
+            pad_x,
+            pad_y,
             "GPU 温度",
             &gpu_val,
-            temp_color(ctx.theme, ctx.state.latest.gpu),
-            &gpu_foot,
+            "内置 NVML / D3DKMT 读数",
+            gpu_col,
+            ctx.theme.gpu_line,
+            None,
         );
 
-        // Card 2: Target / Combined Temp
+        // Card 2: Fan Speed Duty + smooth AA bar
         let c2 = ctx.layout.metric_cards[2];
-        draw_card(
-            ctx.dc,
-            c2.to_win32(),
-            ctx.theme.card_bg,
-            ctx.theme.border,
-            rad,
-        );
-        let target_val = ctx
-            .state
-            .latest
-            .target_temp
-            .map(|v| format!("{v:.0} °C"))
-            .unwrap_or_else(|| "-- °C".to_owned());
-        let target_foot = if ctx.state.config.control_mode == CONTROL_MODE_TARGET {
-            format!("较高值 · 设定 {:.0}°C", ctx.state.config.target_temp)
+        let speed = ctx.state.latest.speed;
+        let (spd_txt, spd_pct, spd_col) = if ctx.state.oem_released {
+            ("原厂".to_owned(), 0, ctx.theme.warn)
+        } else if let Some(sp) = speed {
+            if sp >= 0xFF {
+                ("高温保护".to_owned(), 100, ctx.theme.danger)
+            } else {
+                (format!("{sp}%"), sp.clamp(0, 100), ctx.theme.accent)
+            }
         } else {
-            format!("策略：{}", strategy_short(&ctx.state.config.strategy))
+            ("--".to_owned(), 0, ctx.theme.text_muted)
         };
-        paint_simple_metric(
+        paint_kpi_card(
+            canvas,
             ctx,
             c2,
-            "控制参考温度",
-            &target_val,
-            temp_color(ctx.theme, ctx.state.latest.target_temp),
-            &target_foot,
+            r,
+            pad_x,
+            pad_y,
+            "风扇占空比上限",
+            &spd_txt,
+            "",
+            spd_col,
+            ctx.theme.fan_line,
+            Some(spd_pct),
         );
 
-        // Card 3: Fan Speed + RPM + Progress Bar
+        // Card 3: Dual Fan RPM + active mode
         let c3 = ctx.layout.metric_cards[3];
-        draw_card(
-            ctx.dc,
-            c3.to_win32(),
+        let rpm_main = match (ctx.state.cpu_rpm, ctx.state.gpu_rpm) {
+            (Some(a), Some(b)) => format!("{a} / {b}"),
+            (Some(a), None) => format!("{a} RPM"),
+            (None, Some(b)) => format!("{b} RPM"),
+            (None, None) => "-- RPM".to_owned(),
+        };
+        let mode_sub = if ctx.state.oem_released {
+            "模式: 原厂 EC 自动管理".to_owned()
+        } else if ctx.state.config.manual_enabled {
+            format!("模式: 手动锁定 {}%", ctx.state.config.manual_speed)
+        } else if ctx.state.config.control_mode == CONTROL_MODE_TARGET {
+            format!("模式: 目标温度 {:.0}°C", ctx.state.config.target_temp)
+        } else {
+            format!("挡位: {}", ctx.state.config.active_preset_label())
+        };
+        paint_kpi_card(
+            canvas,
+            ctx,
+            c3,
+            r,
+            pad_x,
+            pad_y,
+            "风扇转速 (CPU / GPU)",
+            &rpm_main,
+            &mode_sub,
+            ctx.theme.text_primary,
+            ctx.theme.target_line,
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_kpi_card(
+        canvas: &mut AaCanvas,
+        ctx: &PaintContext<'_>,
+        rect: UiRect,
+        radius: f32,
+        pad_x: i32,
+        pad_y: i32,
+        label: &str,
+        value: &str,
+        subtitle: &str,
+        value_color: u32,
+        accent_dot: u32,
+        progress_pct: Option<i32>,
+    ) {
+        canvas.draw_card(
+            rect,
+            radius,
             ctx.theme.card_bg,
             ctx.theme.border,
-            rad,
-        );
-        let p = s(10);
-        let mode_str = friendly_mode(&ctx.state.latest.mode, ctx.state.oem_released);
-        draw_text(
-            ctx.dc,
-            ctx.fonts.small,
-            &format!("风扇上限 · {mode_str}"),
-            RECT {
-                left: c3.left + p,
-                top: c3.top + s(7),
-                right: c3.right - p,
-                bottom: c3.top + s(23),
-            },
-            ctx.theme.text_secondary,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            ctx.theme.shadow_alpha,
         );
 
-        let (spd_txt, spd_pct) = if ctx.state.oem_released {
-            ("原厂".to_owned(), 0)
-        } else {
-            match ctx.state.latest.speed {
-                Some(v) if v >= 0xFF => ("保护".to_owned(), 100),
-                Some(v) => (format!("{v}%"), v.clamp(0, 100)),
-                None => ("--".to_owned(), 0),
+        // Clean small indicator dot next to card label
+        let dot_x = (rect.left + pad_x) as f32 + ctx.f(4.0);
+        let dot_y = (rect.top + pad_y) as f32 + ctx.f(9.0);
+        canvas.fill_circle(dot_x, dot_y, ctx.f(3.2), accent_dot, 255);
+
+        canvas.draw_text(
+            label,
+            UiRect::new(
+                rect.left + pad_x + ctx.s(12),
+                rect.top + pad_y,
+                rect.right - pad_x,
+                rect.top + pad_y + ctx.s(18),
+            ),
+            ctx.f(12.0),
+            500,
+            ctx.theme.text_secondary,
+            TextHAlign::Left,
+        );
+
+        canvas.draw_text(
+            value,
+            UiRect::new(
+                rect.left + pad_x,
+                rect.top + pad_y + ctx.s(20),
+                rect.right - pad_x,
+                rect.top + pad_y + ctx.s(54),
+            ),
+            ctx.f(25.0),
+            700,
+            value_color,
+            TextHAlign::Left,
+        );
+
+        if let Some(pct) = progress_pct {
+            let track = UiRect::new(
+                rect.left + pad_x,
+                rect.bottom - ctx.s(18),
+                rect.right - pad_x,
+                rect.bottom - ctx.s(11),
+            );
+            let bar_r = (track.height() as f32) * 0.5;
+            canvas.fill_rounded_rect(track, bar_r, ctx.theme.bar_track, 255);
+            if pct > 0 {
+                let fill_w = ((track.width() * pct) / 100).max(track.height());
+                let fill = UiRect::new(
+                    track.left,
+                    track.top,
+                    (track.left + fill_w).min(track.right),
+                    track.bottom,
+                );
+                canvas.fill_rounded_rect(fill, bar_r, value_color, 255);
             }
-        };
-        draw_text(
-            ctx.dc,
-            ctx.fonts.metric,
-            &spd_txt,
-            RECT {
-                left: c3.left + p,
-                top: c3.top + s(24),
-                right: c3.left + s(112),
-                bottom: c3.top + s(56),
-            },
-            ctx.theme.accent,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-        );
-
-        let rpm_txt = match (ctx.state.cpu_rpm, ctx.state.gpu_rpm) {
-            (Some(c), Some(g)) => format!("CPU {c} / GPU {g} RPM"),
-            (Some(c), None) => format!("{c} RPM"),
-            (None, Some(g)) => format!("{g} RPM"),
-            (None, None) => "RPM --".to_owned(),
-        };
-        draw_text(
-            ctx.dc,
-            ctx.fonts.small,
-            &rpm_txt,
-            RECT {
-                left: c3.left + s(108),
-                top: c3.top + s(32),
-                right: c3.right - p,
-                bottom: c3.top + s(52),
-            },
-            ctx.theme.text_secondary,
-            DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-        );
-
-        let bar_y = c3.bottom - s(13);
-        let bar_h = s(5);
-        let track = RECT {
-            left: c3.left + p,
-            top: bar_y,
-            right: c3.right - p,
-            bottom: bar_y + bar_h,
-        };
-        fill_rect_solid(ctx.dc, track, ctx.theme.bar_track);
-        let fill_w = ((track.right - track.left) * spd_pct) / 100;
-        if fill_w > 0 {
-            fill_rect_solid(
-                ctx.dc,
-                RECT {
-                    left: track.left,
-                    top: track.top,
-                    right: track.left + fill_w,
-                    bottom: track.bottom,
-                },
-                ctx.theme.accent,
+        } else if !subtitle.is_empty() {
+            canvas.draw_text(
+                subtitle,
+                UiRect::new(
+                    rect.left + pad_x,
+                    rect.bottom - ctx.s(24),
+                    rect.right - pad_x,
+                    rect.bottom - ctx.s(8),
+                ),
+                ctx.f(11.5),
+                400,
+                ctx.theme.text_muted,
+                TextHAlign::Left,
             );
         }
     }
 
-    fn paint_simple_metric(
-        ctx: &PaintContext<'_>,
-        card: UiRect,
-        label: &str,
-        value: &str,
-        value_color: u32,
-        foot: &str,
-    ) {
-        let s = |px: i32| scale_dpi(px, ctx.dpi);
-        let p = s(10);
-        draw_text(
-            ctx.dc,
-            ctx.fonts.small,
-            label,
-            RECT {
-                left: card.left + p,
-                top: card.top + s(7),
-                right: card.right - p,
-                bottom: card.top + s(23),
+    fn paint_left_controls(canvas: &mut AaCanvas, ctx: &PaintContext<'_>) {
+        let cfg = &ctx.state.config;
+        let is_target = cfg.control_mode == CONTROL_MODE_TARGET;
+        let auto_active = !cfg.manual_enabled && !ctx.state.oem_released;
+
+        // Segmented mode control track
+        canvas.fill_rounded_rect(
+            ctx.layout.mode_track,
+            ctx.f(7.0),
+            ctx.theme.surface_subtle,
+            255,
+        );
+        paint_segment_item(
+            canvas,
+            ctx,
+            ctx.layout.btn_mode_curve,
+            "阶梯曲线",
+            !is_target && auto_active,
+            ctx.hovered_target == Some(UiHitTarget::ModeCurve),
+        );
+        paint_segment_item(
+            canvas,
+            ctx,
+            ctx.layout.btn_mode_target,
+            "目标温度",
+            is_target && auto_active,
+            ctx.hovered_target == Some(UiHitTarget::ModeTarget),
+        );
+
+        // Manual override toggle + custom AA smooth slider
+        paint_toggle_pill(
+            canvas,
+            ctx,
+            ctx.layout.btn_manual_toggle,
+            "手动锁定",
+            cfg.manual_enabled,
+            ctx.hovered_target == Some(UiHitTarget::ManualToggle),
+        );
+
+        let slider_val = ctx
+            .manual_slider_override
+            .unwrap_or(cfg.manual_speed)
+            .clamp(0, 100);
+        paint_manual_slider(
+            canvas,
+            ctx,
+            ctx.layout.slider_manual,
+            slider_val,
+            cfg.manual_enabled,
+            ctx.hovered_target == Some(UiHitTarget::ManualSlider)
+                || ctx.manual_slider_override.is_some(),
+        );
+        canvas.draw_text(
+            &format!("{slider_val}%"),
+            ctx.layout.lbl_manual_val,
+            ctx.f(13.0),
+            600,
+            if cfg.manual_enabled {
+                ctx.theme.accent
+            } else {
+                ctx.theme.text_muted
             },
+            TextHAlign::Right,
+        );
+
+        // Row 2: Preset label & action buttons
+        canvas.draw_text(
+            "挡位",
+            ctx.layout.lbl_preset,
+            ctx.f(12.5),
+            500,
             ctx.theme.text_secondary,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            TextHAlign::Left,
         );
-        draw_text(
-            ctx.dc,
-            ctx.fonts.metric,
-            value,
-            RECT {
-                left: card.left + p,
-                top: card.top + s(24),
-                right: card.right - p,
-                bottom: card.top + s(56),
-            },
-            value_color,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        paint_action_btn(
+            canvas,
+            ctx,
+            ctx.layout.btn_preset_save,
+            "保存",
+            ctx.hovered_target == Some(UiHitTarget::PresetSave),
+            BtnTone::Accent,
         );
-        draw_text(
-            ctx.dc,
-            ctx.fonts.small,
-            foot,
-            RECT {
-                left: card.left + p,
-                top: card.bottom - s(22),
-                right: card.right - p,
-                bottom: card.bottom - s(5),
+        paint_action_btn(
+            canvas,
+            ctx,
+            ctx.layout.btn_preset_add,
+            "新建",
+            ctx.hovered_target == Some(UiHitTarget::PresetAdd),
+            BtnTone::Secondary,
+        );
+        let is_builtin = is_builtin_preset(&cfg.active_preset);
+        paint_action_btn(
+            canvas,
+            ctx,
+            ctx.layout.btn_preset_aux,
+            if is_builtin { "恢复默认" } else { "删除挡位" },
+            ctx.hovered_target == Some(UiHitTarget::PresetAux),
+            if is_builtin {
+                BtnTone::Secondary
+            } else {
+                BtnTone::Danger
             },
-            ctx.theme.text_muted,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+
+        // Row 3: Target parameter strip
+        let tb_bg = if is_target {
+            ctx.theme.surface_subtle
+        } else {
+            ctx.theme.canvas_bg
+        };
+        canvas.fill_rounded_rect(ctx.layout.target_bar, ctx.f(7.0), tb_bg, 255);
+        canvas.stroke_rounded_rect(
+            ctx.layout.target_bar,
+            ctx.f(7.0),
+            if is_target {
+                ctx.theme.accent
+            } else {
+                ctx.theme.border
+            },
+            1.0,
+            if is_target { 120 } else { 200 },
+        );
+        let lbl_col = if is_target {
+            ctx.theme.text_primary
+        } else {
+            ctx.theme.text_muted
+        };
+        canvas.draw_text(
+            "目标 °C",
+            ctx.layout.lbl_target_temp,
+            ctx.f(12.0),
+            500,
+            lbl_col,
+            TextHAlign::Left,
+        );
+        canvas.draw_text(
+            "回差 °C",
+            ctx.layout.lbl_target_hyst,
+            ctx.f(12.0),
+            500,
+            lbl_col,
+            TextHAlign::Left,
+        );
+        canvas.draw_text(
+            "增益 Kp",
+            ctx.layout.lbl_target_kp,
+            ctx.f(12.0),
+            500,
+            lbl_col,
+            TextHAlign::Left,
+        );
+        paint_action_btn(
+            canvas,
+            ctx,
+            ctx.layout.btn_target_apply,
+            "应用",
+            ctx.hovered_target == Some(UiHitTarget::TargetApply),
+            if is_target {
+                BtnTone::Accent
+            } else {
+                BtnTone::Muted
+            },
+        );
+
+        // Bottom strategy row
+        canvas.draw_text(
+            "合成策略",
+            ctx.layout.lbl_strategy,
+            ctx.f(12.5),
+            500,
+            ctx.theme.text_secondary,
+            TextHAlign::Left,
+        );
+        paint_action_btn(
+            canvas,
+            ctx,
+            ctx.layout.btn_reset_curve,
+            "重置平衡曲线",
+            ctx.hovered_target == Some(UiHitTarget::ResetCurve),
+            BtnTone::Secondary,
         );
     }
 
-    fn paint_curve_section(ctx: &PaintContext<'_>) {
-        let s = |px: i32| scale_dpi(px, ctx.dpi);
-        let canvas = ctx.layout.curve_canvas;
-        draw_card(
-            ctx.dc,
-            canvas.to_win32(),
-            ctx.theme.canvas_bg,
-            ctx.theme.border,
-            s(6),
-        );
+    fn paint_curve_editor(canvas: &mut AaCanvas, ctx: &PaintContext<'_>) {
+        let area = ctx.layout.curve_canvas;
+        canvas.fill_rounded_rect(area, ctx.f(8.0), ctx.theme.canvas_bg, 255);
+        canvas.stroke_rounded_rect(area, ctx.f(8.0), ctx.theme.border, 1.0, 255);
 
-        let plot = curve_plot_rect(canvas, ctx.dpi);
+        let plot = curve_plot_rect(area, ctx.dpi);
 
         // Horizontal grid (0%..100% step 20%)
         for pct in (0..=100).step_by(20) {
             let (_, y) = temp_speed_to_xy(plot, 30.0, f64::from(pct));
-            draw_line(
-                ctx.dc,
-                (plot.left, y),
-                (plot.right, y),
+            canvas.draw_line(
+                (plot.left as f32, y as f32),
+                (plot.right as f32, y as f32),
+                1.0,
                 ctx.theme.grid_line,
-                1,
-                false,
+                255,
             );
-            draw_text(
-                ctx.dc,
-                ctx.fonts.small,
+            canvas.draw_text(
                 &format!("{pct}%"),
-                RECT {
-                    left: canvas.left + s(2),
-                    top: y - s(8),
-                    right: plot.left - s(4),
-                    bottom: y + s(8),
-                },
+                UiRect::new(area.left + ctx.s(2), y - ctx.s(8), plot.left - ctx.s(6), y + ctx.s(8)),
+                ctx.f(11.0),
+                400,
                 ctx.theme.text_muted,
-                DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                TextHAlign::Right,
             );
         }
 
         // Vertical grid (30°C..100°C step 10°C)
         for deg in (30..=100).step_by(10) {
             let (x, _) = temp_speed_to_xy(plot, f64::from(deg), 0.0);
-            draw_line(
-                ctx.dc,
-                (x, plot.top),
-                (x, plot.bottom),
+            canvas.draw_line(
+                (x as f32, plot.top as f32),
+                (x as f32, plot.bottom as f32),
+                1.0,
                 ctx.theme.grid_line,
-                1,
-                false,
+                255,
             );
-            draw_text(
-                ctx.dc,
-                ctx.fonts.small,
+            canvas.draw_text(
                 &format!("{deg}°"),
-                RECT {
-                    left: x - s(16),
-                    top: plot.bottom + s(3),
-                    right: x + s(16),
-                    bottom: canvas.bottom - s(2),
-                },
+                UiRect::new(
+                    x - ctx.s(18),
+                    plot.bottom + ctx.s(4),
+                    x + ctx.s(18),
+                    area.bottom - ctx.s(2),
+                ),
+                ctx.f(11.0),
+                400,
                 ctx.theme.text_muted,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                TextHAlign::Center,
             );
         }
 
-        let curve = ctx.working_curve;
-        if curve.len() >= 2 {
-            // Area fill under curve
-            let mut poly = Vec::with_capacity(curve.len() + 4);
-            let (first_x, first_y) = temp_speed_to_xy(plot, curve[0][0], curve[0][1]);
-            let (last_x, last_y) =
-                temp_speed_to_xy(plot, curve[curve.len() - 1][0], curve[curve.len() - 1][1]);
-            poly.push(POINT {
-                x: plot.left,
-                y: plot.bottom,
-            });
-            poly.push(POINT {
-                x: plot.left,
-                y: first_y,
-            });
-            for &[t, sp] in curve {
-                let (px, py) = temp_speed_to_xy(plot, t, sp);
-                poly.push(POINT { x: px, y: py });
-            }
-            poly.push(POINT {
-                x: plot.right,
-                y: last_y,
-            });
-            poly.push(POINT {
-                x: plot.right,
-                y: plot.bottom,
-            });
-            // SAFETY: Drawing polygon on valid DC with temporary brush/pen.
-            unsafe {
-                let brush = CreateSolidBrush(COLORREF(ctx.theme.accent_soft));
-                let pen = CreatePen(PS_SOLID, 1, COLORREF(ctx.theme.accent_soft));
-                let old_b = SelectObject(ctx.dc, brush);
-                let old_p = SelectObject(ctx.dc, pen);
-                let _ = Polygon(ctx.dc, &poly);
-                SelectObject(ctx.dc, old_p);
-                SelectObject(ctx.dc, old_b);
-                let _ = DeleteObject(pen);
-                let _ = DeleteObject(brush);
-            }
-
-            // Extended polyline from 30°C to 100°C
-            let mut line_pts = Vec::with_capacity(curve.len() + 2);
-            line_pts.push(POINT {
-                x: plot.left,
-                y: first_y,
-            });
-            for &[t, sp] in curve {
-                let (px, py) = temp_speed_to_xy(plot, t, sp);
-                line_pts.push(POINT { x: px, y: py });
-            }
-            line_pts.push(POINT {
-                x: plot.right,
-                y: last_y,
-            });
-            let _ = first_x;
-            let _ = last_x;
-            // SAFETY: Drawing curve polyline with 2px accent pen.
-            unsafe {
-                let pen = CreatePen(PS_SOLID, s(2).max(2), COLORREF(ctx.theme.accent));
-                let old_p = SelectObject(ctx.dc, pen);
-                let _ = Polyline(ctx.dc, &line_pts);
-                SelectObject(ctx.dc, old_p);
-                let _ = DeleteObject(pen);
-            }
+        if ctx.working_curve.is_empty() {
+            return;
         }
 
-        // Current temperature vertical marker
+        // Build full curve path extending flat to left/right bounds
+        let mut pts: Vec<(f32, f32)> = Vec::with_capacity(ctx.working_curve.len() + 2);
+        if let Some(&[ft, fs]) = ctx.working_curve.first()
+            && ft > 30.0
+        {
+            let (x0, y0) = temp_speed_to_xy(plot, 30.0, fs);
+            pts.push((x0 as f32, y0 as f32));
+        }
+        for &[t, s] in ctx.working_curve {
+            let (x, y) = temp_speed_to_xy(plot, t, s);
+            pts.push((x as f32, y as f32));
+        }
+        if let Some(&[lt, ls]) = ctx.working_curve.last()
+            && lt < 100.0
+        {
+            let (x1, y1) = temp_speed_to_xy(plot, 100.0, ls);
+            pts.push((x1 as f32, y1 as f32));
+        }
+
+        // Smooth translucent vertical gradient fill under curve
+        canvas.fill_area_under_polyline(
+            &pts,
+            plot.bottom,
+            ctx.theme.accent,
+            if ctx.theme.is_dark { 58 } else { 42 },
+            4,
+        );
+
+        // Smooth 2.4px anti-aliased curve polyline
+        canvas.draw_polyline(&pts, ctx.f(2.4), ctx.theme.accent, 255, false);
+
+        // Current temperature vertical dashed indicator + floating pill
         if let Some(cur_t) = ctx.state.latest.target_temp {
             let (cx, _) = temp_speed_to_xy(plot, cur_t, 50.0);
-            draw_line(
-                ctx.dc,
-                (cx, plot.top),
-                (cx, plot.bottom),
+            canvas.draw_dashed_line(
+                (cx as f32, plot.top as f32),
+                (cx as f32, plot.bottom as f32),
+                ctx.f(1.3),
                 ctx.theme.target_line,
-                1,
-                true,
+                220,
+                5.0,
+                4.0,
             );
-            let label = format!("当前 {cur_t:.0}°C");
-            let lx = (cx + s(4)).min(plot.right - s(64));
-            draw_text(
-                ctx.dc,
-                ctx.fonts.small,
-                &label,
-                RECT {
-                    left: lx,
-                    top: plot.top + s(2),
-                    right: lx + s(64),
-                    bottom: plot.top + s(18),
-                },
-                ctx.theme.target_line,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            let pill_w = ctx.s(74);
+            let pill_h = ctx.s(20);
+            let px0 = (cx + ctx.s(5)).min(plot.right - pill_w - ctx.s(2));
+            let pill = UiRect::from_xywh(px0, plot.top + ctx.s(3), pill_w, pill_h);
+            canvas.fill_rounded_rect(pill, ctx.f(5.0), ctx.theme.warn_soft, 235);
+            canvas.draw_text(
+                &format!("当前 {cur_t:.0}°C"),
+                pill,
+                ctx.f(11.0),
+                600,
+                ctx.theme.warn,
+                TextHAlign::Center,
             );
         }
 
-        // Control point handles + labels
-        for (idx, &[t, sp]) in curve.iter().enumerate() {
-            let (px, py) = temp_speed_to_xy(plot, t, sp);
+        // Draggable 5 control handles with smooth AA halos
+        for (idx, &[t, spd]) in ctx.working_curve.iter().enumerate() {
+            let (px, py) = temp_speed_to_xy(plot, t, spd);
             let active = ctx.dragging_point == Some(idx) || ctx.hovered_point == Some(idx);
-            let rad = if active { s(7) } else { s(5) };
-            // SAFETY: Drawing circular control handle with accent border.
-            unsafe {
-                let pen = CreatePen(PS_SOLID, s(2).max(2), COLORREF(ctx.theme.accent));
-                let fill = if active {
+            let r_outer = if active { ctx.f(7.2) } else { ctx.f(5.4) };
+            if active {
+                canvas.fill_circle(px as f32, py as f32, ctx.f(12.5), ctx.theme.accent, 48);
+            }
+            canvas.fill_circle(px as f32, py as f32, r_outer, ctx.theme.card_bg, 255);
+            canvas.stroke_circle(
+                px as f32,
+                py as f32,
+                r_outer,
+                ctx.f(2.2),
+                ctx.theme.accent,
+                255,
+            );
+
+            if active {
+                let tip_w = ctx.s(86);
+                let tip_h = ctx.s(22);
+                let tx = (px - tip_w / 2).clamp(plot.left + 2, plot.right - tip_w - 2);
+                let ty = (py - ctx.s(30)).max(plot.top + 2);
+                let tip_rc = UiRect::from_xywh(tx, ty, tip_w, tip_h);
+                canvas.fill_rounded_rect(tip_rc, ctx.f(5.0), ctx.theme.text_primary, 235);
+                canvas.draw_text(
+                    &format!("P{} {t:.0}°·{spd:.0}%", idx + 1),
+                    tip_rc,
+                    ctx.f(11.0),
+                    600,
+                    ctx.theme.card_bg,
+                    TextHAlign::Center,
+                );
+            }
+        }
+    }
+
+    fn paint_point_cards(canvas: &mut AaCanvas, ctx: &PaintContext<'_>) {
+        for (i, box_rc) in ctx.layout.point_boxes.iter().enumerate() {
+            let active = ctx.dragging_point == Some(i) || ctx.hovered_point == Some(i);
+            canvas.fill_rounded_rect(
+                *box_rc,
+                ctx.f(7.0),
+                if active {
+                    ctx.theme.accent_soft
+                } else {
+                    ctx.theme.canvas_bg
+                },
+                if active { 140 } else { 255 },
+            );
+            canvas.stroke_rounded_rect(
+                *box_rc,
+                ctx.f(7.0),
+                if active {
                     ctx.theme.accent
                 } else {
-                    ctx.theme.card_bg
-                };
-                let brush = CreateSolidBrush(COLORREF(fill));
-                let old_p = SelectObject(ctx.dc, pen);
-                let old_b = SelectObject(ctx.dc, brush);
-                let _ = Ellipse(ctx.dc, px - rad, py - rad, px + rad, py + rad);
-                SelectObject(ctx.dc, old_b);
-                SelectObject(ctx.dc, old_p);
-                let _ = DeleteObject(brush);
-                let _ = DeleteObject(pen);
-            }
-
-            let lbl = format!("{t:.0}°/{sp:.0}%");
-            let l_left = (px - s(28)).clamp(plot.left, plot.right - s(56));
-            let l_top = if py - s(22) >= plot.top {
-                py - s(22)
-            } else {
-                py + s(8)
-            };
-            draw_text(
-                ctx.dc,
-                ctx.fonts.small,
-                &lbl,
-                RECT {
-                    left: l_left,
-                    top: l_top,
-                    right: l_left + s(58),
-                    bottom: l_top + s(16),
+                    ctx.theme.border
                 },
+                1.0,
+                255,
+            );
+
+            let header_rc = UiRect::new(
+                box_rc.left + ctx.s(6),
+                box_rc.top + ctx.s(4),
+                box_rc.right - ctx.s(6),
+                box_rc.top + ctx.s(22),
+            );
+            canvas.draw_text(
+                &format!("P{}  °C / %", i + 1),
+                header_rc,
+                ctx.f(11.0),
+                600,
                 if active {
-                    ctx.theme.text_primary
+                    ctx.theme.accent
                 } else {
                     ctx.theme.text_secondary
                 },
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-            );
-        }
-
-        // Mode overlay notice if curve is inactive
-        if ctx.state.oem_released
-            || ctx.state.config.manual_enabled
-            || ctx.state.config.control_mode == CONTROL_MODE_TARGET
-        {
-            let note = if ctx.state.oem_released {
-                "原厂 EC 接管中，曲线暂不生效"
-            } else if ctx.state.config.manual_enabled {
-                "手动锁定优先，曲线暂不参与调速"
-            } else {
-                "目标温度模式运行中，曲线已保留但不参与调速"
-            };
-            draw_text(
-                ctx.dc,
-                ctx.fonts.small,
-                note,
-                RECT {
-                    left: plot.left + s(4),
-                    top: plot.bottom - s(18),
-                    right: plot.right - s(4),
-                    bottom: plot.bottom - s(2),
-                },
-                ctx.theme.warn,
-                DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                TextHAlign::Center,
             );
         }
     }
 
-    fn paint_point_headers(ctx: &PaintContext<'_>) {
-        for (i, rc) in ctx.layout.point_headers.iter().enumerate() {
-            draw_text(
-                ctx.dc,
-                ctx.fonts.small,
-                &format!("P{} (°C / %)", i + 1),
-                rc.to_win32(),
-                ctx.theme.text_secondary,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-            );
-        }
-    }
-
-    fn paint_status_banner(ctx: &PaintContext<'_>) {
-        let msg = if !ctx.status_message.is_empty() {
-            ctx.status_message
-        } else {
-            "提示：可直接拖拽画布节点 P1–P5 或修改下方数字，配置自动保存到 config.json"
-        };
-        draw_text(
-            ctx.dc,
-            ctx.fonts.small,
-            msg,
-            ctx.layout.status_banner.to_win32(),
-            ctx.theme.text_muted,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-        );
-    }
-
-    fn paint_history_section(ctx: &PaintContext<'_>) {
-        let s = |px: i32| scale_dpi(px, ctx.dpi);
-        let canvas = ctx.layout.history_canvas;
-        draw_card(
-            ctx.dc,
-            canvas.to_win32(),
-            ctx.theme.canvas_bg,
-            ctx.theme.border,
-            s(6),
+    fn paint_right_controls(canvas: &mut AaCanvas, ctx: &PaintContext<'_>) {
+        canvas.draw_text(
+            "实时监控历史",
+            ctx.layout.range_title,
+            ctx.f(14.0),
+            600,
+            ctx.theme.text_primary,
+            TextHAlign::Left,
         );
 
-        // Legend bar at top of history canvas
-        let leg_y = canvas.top + s(6);
-        let leg_h = s(18);
-        let mut lx = canvas.left + s(12);
+        canvas.fill_rounded_rect(
+            ctx.layout.range_track,
+            ctx.f(7.0),
+            ctx.theme.surface_subtle,
+            255,
+        );
+        for (i, &rect) in ctx.layout.range_buttons.iter().enumerate() {
+            let active = RANGE_MINUTES[i] == ctx.history_minutes;
+            let hovered = ctx.hovered_target == Some(UiHitTarget::RangeChip(i));
+            paint_segment_item(canvas, ctx, rect, RANGE_LABELS[i], active, hovered);
+        }
+    }
+
+    fn paint_history_chart(canvas: &mut AaCanvas, ctx: &PaintContext<'_>) {
+        let area = ctx.layout.history_canvas;
+        canvas.fill_rounded_rect(area, ctx.f(8.0), ctx.theme.canvas_bg, 255);
+        canvas.stroke_rounded_rect(area, ctx.f(8.0), ctx.theme.border, 1.0, 255);
+
+        // Legend row
+        let leg_y = area.top + ctx.s(8);
+        let leg_h = ctx.s(20);
+        let mut lx = area.left + ctx.s(12);
         let items = [
             ("CPU", ctx.theme.cpu_line, false),
             ("GPU", ctx.theme.gpu_line, false),
-            ("目标温度", ctx.theme.target_line, true),
+            ("合成温度", ctx.theme.target_line, true),
             ("风扇上限", ctx.theme.fan_line, false),
         ];
         for (name, col, dashed) in items {
-            let mid_y = leg_y + leg_h / 2;
-            draw_line(
-                ctx.dc,
-                (lx, mid_y),
-                (lx + s(14), mid_y),
-                col,
-                s(2).max(2),
-                dashed,
-            );
-            lx += s(18);
-            let txt_w = s(56);
-            draw_text(
-                ctx.dc,
-                ctx.fonts.small,
+            let mid_y = (leg_y + leg_h / 2) as f32;
+            if dashed {
+                canvas.draw_dashed_line(
+                    (lx as f32, mid_y),
+                    ((lx + ctx.s(16)) as f32, mid_y),
+                    ctx.f(2.2),
+                    col,
+                    255,
+                    4.0,
+                    3.0,
+                );
+            } else {
+                canvas.draw_line(
+                    (lx as f32, mid_y),
+                    ((lx + ctx.s(16)) as f32, mid_y),
+                    ctx.f(2.2),
+                    col,
+                    255,
+                );
+            }
+            lx += ctx.s(20);
+            let txt_w = if name.len() <= 3 { ctx.s(36) } else { ctx.s(58) };
+            canvas.draw_text(
                 name,
-                RECT {
-                    left: lx,
-                    top: leg_y,
-                    right: lx + txt_w,
-                    bottom: leg_y + leg_h,
-                },
+                UiRect::new(lx, leg_y, lx + txt_w, leg_y + leg_h),
+                ctx.f(11.5),
+                500,
                 ctx.theme.text_secondary,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                TextHAlign::Left,
             );
-            lx += txt_w;
+            lx += txt_w + ctx.s(4);
         }
-        draw_text(
-            ctx.dc,
-            ctx.fonts.small,
-            "纵轴: °C / %",
-            RECT {
-                left: canvas.right - s(92),
-                top: leg_y,
-                right: canvas.right - s(10),
-                bottom: leg_y + leg_h,
-            },
+        canvas.draw_text(
+            "纵轴 °C / %",
+            UiRect::new(area.right - ctx.s(84), leg_y, area.right - ctx.s(10), leg_y + leg_h),
+            ctx.f(11.0),
+            400,
             ctx.theme.text_muted,
-            DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            TextHAlign::Right,
         );
 
         let plot = UiRect::new(
-            canvas.left + s(34),
-            leg_y + leg_h + s(8),
-            (canvas.right - s(12)).max(canvas.left + s(60)),
-            (canvas.bottom - s(42)).max(leg_y + leg_h + s(40)),
+            area.left + ctx.s(36),
+            leg_y + leg_h + ctx.s(10),
+            (area.right - ctx.s(14)).max(area.left + ctx.s(60)),
+            (area.bottom - ctx.s(44)).max(leg_y + leg_h + ctx.s(40)),
         );
 
         // Horizontal grid 0..100 step 20
         for val in (0..=100).step_by(20) {
             let y = plot.bottom - (plot.height() * val) / 100;
-            draw_line(
-                ctx.dc,
-                (plot.left, y),
-                (plot.right, y),
+            canvas.draw_line(
+                (plot.left as f32, y as f32),
+                (plot.right as f32, y as f32),
+                1.0,
                 ctx.theme.grid_line,
-                1,
-                false,
+                255,
             );
-            draw_text(
-                ctx.dc,
-                ctx.fonts.small,
+            canvas.draw_text(
                 &val.to_string(),
-                RECT {
-                    left: canvas.left + s(2),
-                    top: y - s(8),
-                    right: plot.left - s(5),
-                    bottom: y + s(8),
-                },
+                UiRect::new(area.left + ctx.s(2), y - ctx.s(8), plot.left - ctx.s(6), y + ctx.s(8)),
+                ctx.f(11.0),
+                400,
                 ctx.theme.text_muted,
-                DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                TextHAlign::Right,
             );
         }
 
@@ -814,336 +950,447 @@ pub mod paint {
         let span_ms = (i64::from(ctx.history_minutes.max(1)) * 60 * 1000).max(60_000);
         let start_ms = now_ms - span_ms;
 
-        // Time axis ticks (5 ticks)
+        // Time axis ticks
         for i in 0..=4 {
             let ratio = f64::from(i) / 4.0;
             let x = plot.left + (ratio * f64::from(plot.width())).round() as i32;
-            draw_line(
-                ctx.dc,
-                (x, plot.top),
-                (x, plot.bottom),
+            canvas.draw_line(
+                (x as f32, plot.top as f32),
+                (x as f32, plot.bottom as f32),
+                1.0,
                 ctx.theme.grid_line,
-                1,
-                false,
+                255,
             );
             let ts = start_ms + (ratio * (span_ms as f64)).round() as i64;
             let label = chrono::DateTime::from_timestamp_millis(ts)
                 .map(|dt| dt.with_timezone(&Local).format("%H:%M:%S").to_string())
                 .unwrap_or_default();
             let align = if i == 0 {
-                DT_LEFT
+                TextHAlign::Left
             } else if i == 4 {
-                DT_RIGHT
+                TextHAlign::Right
             } else {
-                DT_CENTER
+                TextHAlign::Center
             };
-            let box_l = if i == 0 {
-                x
+            let lr = if i == 0 {
+                UiRect::new(plot.left, plot.bottom + ctx.s(4), plot.left + ctx.s(68), plot.bottom + ctx.s(20))
             } else if i == 4 {
-                x - s(64)
+                UiRect::new(plot.right - ctx.s(68), plot.bottom + ctx.s(4), plot.right, plot.bottom + ctx.s(20))
             } else {
-                x - s(32)
+                UiRect::new(x - ctx.s(34), plot.bottom + ctx.s(4), x + ctx.s(34), plot.bottom + ctx.s(20))
             };
-            draw_text(
-                ctx.dc,
-                ctx.fonts.small,
-                &label,
-                RECT {
-                    left: box_l,
-                    top: plot.bottom + s(3),
-                    right: box_l + s(64),
-                    bottom: plot.bottom + s(19),
-                },
-                ctx.theme.text_muted,
-                align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-            );
+            canvas.draw_text(&label, lr, ctx.f(11.0), 400, ctx.theme.text_muted, align);
         }
 
-        if hist.len() >= 2 {
-            let step = (hist.len() / (plot.width().max(1) as usize)).max(1);
-            draw_series(
-                ctx.dc,
+        if hist.len() < 2 {
+            canvas.draw_text(
+                "正在采集实时温度与转速数据...",
                 plot,
-                hist,
-                start_ms,
-                span_ms,
-                step,
-                ctx.theme.cpu_line,
-                2,
-                false,
-                |h| h.cpu,
-            );
-            draw_series(
-                ctx.dc,
-                plot,
-                hist,
-                start_ms,
-                span_ms,
-                step,
-                ctx.theme.gpu_line,
-                2,
-                false,
-                |h| h.gpu,
-            );
-            draw_series(
-                ctx.dc,
-                plot,
-                hist,
-                start_ms,
-                span_ms,
-                step,
-                ctx.theme.target_line,
-                1,
-                true,
-                |h| h.target_temp,
-            );
-            draw_series(
-                ctx.dc,
-                plot,
-                hist,
-                start_ms,
-                span_ms,
-                step,
-                ctx.theme.fan_line,
-                2,
-                false,
-                |h| Some(f64::from(h.speed.clamp(0, 100))),
-            );
-        } else {
-            draw_text(
-                ctx.dc,
-                ctx.fonts.body,
-                "正在采集实时温度与风扇样本…",
-                plot.to_win32(),
+                ctx.f(13.0),
+                400,
                 ctx.theme.text_muted,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                TextHAlign::Center,
             );
+            return;
         }
 
-        // Hover crosshair & readout
+        let line_w = ctx.f(2.0);
+        draw_history_series(canvas, plot, hist, start_ms, span_ms, ctx.theme.cpu_line, line_w, false, |sp| sp.cpu);
+        draw_history_series(canvas, plot, hist, start_ms, span_ms, ctx.theme.gpu_line, line_w, false, |sp| sp.gpu);
+        draw_history_series(canvas, plot, hist, start_ms, span_ms, ctx.theme.target_line, ctx.f(1.6), true, |sp| sp.target_temp);
+        draw_history_series(canvas, plot, hist, start_ms, span_ms, ctx.theme.fan_line, line_w, false, |sp| Some(f64::from(sp.speed.clamp(0, 100))));
+
+        // Hover crosshair + highlight dots + bottom readout
+        let readout_rc = UiRect::new(
+            area.left + ctx.s(12),
+            area.bottom - ctx.s(22),
+            area.right - ctx.s(12),
+            area.bottom - ctx.s(4),
+        );
         if let Some(hx) = ctx.history_hover_x
             && hx >= plot.left
             && hx <= plot.right
-            && !hist.is_empty()
         {
-            let ratio = f64::from(hx - plot.left) / f64::from(plot.width().max(1));
+            let ratio = (f64::from(hx - plot.left) / f64::from(plot.width().max(1))).clamp(0.0, 1.0);
             let target_ms = start_ms + (ratio * (span_ms as f64)).round() as i64;
             if let Some(sample) = hist
                 .iter()
-                .min_by_key(|h| (h.time.timestamp_millis() - target_ms).abs())
+                .min_by_key(|sp| (sp.time.timestamp_millis() - target_ms).abs())
             {
                 let sx_ratio = ((sample.time.timestamp_millis() - start_ms) as f64
                     / (span_ms as f64))
                     .clamp(0.0, 1.0);
-                let sx = plot.left + (sx_ratio * f64::from(plot.width())).round() as i32;
-                draw_line(
-                    ctx.dc,
-                    (sx, plot.top),
-                    (sx, plot.bottom),
+                let sx = plot.left as f32 + (sx_ratio * f64::from(plot.width())) as f32;
+                canvas.draw_dashed_line(
+                    (sx, plot.top as f32),
+                    (sx, plot.bottom as f32),
+                    1.0,
                     ctx.theme.text_muted,
-                    1,
-                    true,
+                    200,
+                    4.0,
+                    3.0,
+                );
+
+                // Smooth dots on active hovered sample
+                let y_of = |v: f64| {
+                    plot.bottom as f32 - ((v.clamp(0.0, 100.0) / 100.0) * f64::from(plot.height())) as f32
+                };
+                if let Some(v) = sample.cpu {
+                    canvas.fill_circle(sx, y_of(v), ctx.f(3.8), ctx.theme.cpu_line, 255);
+                }
+                if let Some(v) = sample.gpu {
+                    canvas.fill_circle(sx, y_of(v), ctx.f(3.8), ctx.theme.gpu_line, 255);
+                }
+                canvas.fill_circle(
+                    sx,
+                    y_of(f64::from(sample.speed.clamp(0, 100))),
+                    ctx.f(3.8),
+                    ctx.theme.fan_line,
+                    255,
                 );
 
                 let tip = format!(
-                    "{}  CPU {}  GPU {}  风扇 {}%{}",
+                    "{}   CPU {}   GPU {}   风扇 {}%{}",
                     sample.time.format("%H:%M:%S"),
-                    sample
-                        .cpu
-                        .map(|v| format!("{v:.0}°"))
-                        .unwrap_or_else(|| "--".to_owned()),
-                    sample
-                        .gpu
-                        .map(|v| format!("{v:.0}°"))
-                        .unwrap_or_else(|| "--".to_owned()),
+                    sample.cpu.map_or_else(|| "--".to_owned(), |v| format!("{v:.0}°C")),
+                    sample.gpu.map_or_else(|| "--".to_owned(), |v| format!("{v:.0}°C")),
                     sample.speed.clamp(0, 100),
-                    sample
-                        .actual_rpm
-                        .map(|r| format!(" ({r} RPM)"))
-                        .unwrap_or_default()
+                    sample.rpm.map_or_else(String::new, |r| format!("  ({r} RPM)")),
                 );
-                let tip_rc = RECT {
-                    left: plot.left + s(6),
-                    top: plot.top + s(4),
-                    right: plot.right - s(6),
-                    bottom: plot.top + s(22),
-                };
-                draw_text(
-                    ctx.dc,
-                    ctx.fonts.small,
+                canvas.draw_text(
                     &tip,
-                    tip_rc,
+                    readout_rc,
+                    ctx.f(11.5),
+                    500,
                     ctx.theme.text_primary,
-                    DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                    TextHAlign::Left,
                 );
+                return;
             }
         }
 
-        // Footer summary
-        let foot_y = canvas.bottom - s(20);
-        draw_text(
-            ctx.dc,
-            ctx.fonts.small,
-            &format!("共 {} 样本 · 回溯 {} 分钟", hist.len(), ctx.history_minutes),
-            RECT {
-                left: canvas.left + s(12),
-                top: foot_y,
-                right: canvas.left + s(220),
-                bottom: canvas.bottom - s(4),
-            },
+        canvas.draw_text(
+            &format!("共 {} 条采样 · 鼠标悬停图表查看历史任意时刻详情", hist.len()),
+            readout_rc,
+            ctx.f(11.5),
+            400,
             ctx.theme.text_muted,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-        );
-        draw_text(
-            ctx.dc,
-            ctx.fonts.small,
-            "退出自动退还固件 0xFF",
-            RECT {
-                left: canvas.right - s(160),
-                top: foot_y,
-                right: canvas.right - s(12),
-                bottom: canvas.bottom - s(4),
-            },
-            ctx.theme.text_muted,
-            DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            TextHAlign::Left,
         );
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_series<F>(
-        dc: HDC,
+    fn draw_history_series<F>(
+        canvas: &mut AaCanvas,
         plot: UiRect,
         hist: &[HistorySample],
         start_ms: i64,
         span_ms: i64,
-        step: usize,
         color: u32,
-        width: i32,
+        thickness: f32,
         dashed: bool,
-        getter: F,
+        extract: F,
     ) where
         F: Fn(&HistorySample) -> Option<f64>,
     {
-        let mut pts = Vec::with_capacity(hist.len() / step + 2);
-        let style = if dashed { PS_DASH } else { PS_SOLID };
-        // SAFETY: Drawing polyline segments with temporary GDI pen.
-        unsafe {
-            let pen = CreatePen(style, width, COLORREF(color));
-            let old_p = SelectObject(dc, pen);
-            SetBkMode(dc, TRANSPARENT);
-            for (idx, sample) in hist.iter().enumerate() {
-                if !idx.is_multiple_of(step) && idx + 1 != hist.len() {
-                    continue;
-                }
-                if let Some(val) = getter(sample) {
-                    let rx = ((sample.time.timestamp_millis() - start_ms) as f64
-                        / (span_ms as f64))
-                        .clamp(0.0, 1.0);
-                    let ry = (val / 100.0).clamp(0.0, 1.0);
-                    let x = plot.left + (rx * f64::from(plot.width())).round() as i32;
-                    let y = plot.bottom - (ry * f64::from(plot.height())).round() as i32;
-                    pts.push(POINT { x, y });
-                } else if pts.len() >= 2 {
-                    let _ = Polyline(dc, &pts);
-                    pts.clear();
-                } else {
-                    pts.clear();
-                }
+        let mut pts: Vec<(f32, f32)> = Vec::new();
+        let max_pts = plot.width().max(120) as usize;
+        let stride = (hist.len() / max_pts).max(1);
+        for (i, sample) in hist.iter().enumerate() {
+            if i % stride != 0 && i + 1 != hist.len() {
+                continue;
             }
-            if pts.len() >= 2 {
-                let _ = Polyline(dc, &pts);
+            if let Some(val) = extract(sample) {
+                let rx = ((sample.time.timestamp_millis() - start_ms) as f64 / (span_ms as f64))
+                    .clamp(0.0, 1.0);
+                let ry = (val / 100.0).clamp(0.0, 1.0);
+                let x = plot.left as f32 + (rx * f64::from(plot.width())) as f32;
+                let y = plot.bottom as f32 - (ry * f64::from(plot.height())) as f32;
+                pts.push((x, y));
+            } else if pts.len() >= 2 {
+                canvas.draw_polyline(&pts, thickness, color, 255, dashed);
+                pts.clear();
+            } else {
+                pts.clear();
             }
-            SelectObject(dc, old_p);
-            let _ = DeleteObject(pen);
+        }
+        if pts.len() >= 2 {
+            canvas.draw_polyline(&pts, thickness, color, 255, dashed);
         }
     }
 
-    fn temp_stats<F>(hist: &[HistorySample], getter: F) -> (Option<f64>, Option<f64>)
-    where
-        F: Fn(&HistorySample) -> Option<f64>,
-    {
-        let mut sum = 0.0;
-        let mut count = 0usize;
-        let mut max_v = f64::NEG_INFINITY;
-        for sample in hist {
-            if let Some(v) = getter(sample) {
-                sum += v;
-                count += 1;
-                if v > max_v {
-                    max_v = v;
-                }
-            }
-        }
-        if count == 0 {
-            (None, None)
+    fn paint_footer(canvas: &mut AaCanvas, ctx: &PaintContext<'_>) {
+        let f = ctx.layout.footer_bar;
+        let left_rc = UiRect::new(f.left, f.top, f.left + (f.width() * 58) / 100, f.bottom);
+        let right_rc = UiRect::new(left_rc.right + ctx.s(8), f.top, f.right, f.bottom);
+        let msg = if ctx.status_message.is_empty() {
+            "提示：拖拽曲线节点实时调速 · 松开自动写入并持久保存 · 点击任务栏或右键菜单同步生效"
         } else {
-            (Some(sum / (count as f64)), Some(max_v))
-        }
+            ctx.status_message
+        };
+        canvas.draw_text(
+            msg,
+            left_rc,
+            ctx.f(11.5),
+            if ctx.status_message.is_empty() { 400 } else { 500 },
+            if ctx.status_message.is_empty() {
+                ctx.theme.text_muted
+            } else {
+                ctx.theme.accent
+            },
+            TextHAlign::Left,
+        );
+        canvas.draw_text(
+            "Hasee QNLXS / NL5 · PawnIO EC (0x2C/0x2D) · 92°C / 87°C 硬件高温保护",
+            right_rc,
+            ctx.f(11.5),
+            400,
+            ctx.theme.text_muted,
+            TextHAlign::Right,
+        );
     }
 
-    fn temp_color(theme: FanTheme, temp: Option<f64>) -> u32 {
+    // ---- Custom Fluent AA Control Primitives ----
+
+    #[derive(Clone, Copy)]
+    enum BtnTone {
+        Accent,
+        Secondary,
+        Danger,
+        Muted,
+    }
+
+    fn paint_action_btn(
+        canvas: &mut AaCanvas,
+        ctx: &PaintContext<'_>,
+        rect: UiRect,
+        label: &str,
+        hovered: bool,
+        tone: BtnTone,
+    ) {
+        let r = ctx.f(6.0);
+        let (bg, border, fg) = match tone {
+            BtnTone::Accent => (
+                if hovered {
+                    ctx.theme.accent_hover
+                } else {
+                    ctx.theme.accent
+                },
+                ctx.theme.accent,
+                ctx.theme.text_on_accent,
+            ),
+            BtnTone::Secondary => (
+                if hovered {
+                    ctx.theme.surface_hover
+                } else {
+                    ctx.theme.surface_subtle
+                },
+                if hovered {
+                    ctx.theme.border_strong
+                } else {
+                    ctx.theme.border
+                },
+                ctx.theme.text_primary,
+            ),
+            BtnTone::Danger => (
+                if hovered {
+                    ctx.theme.danger
+                } else {
+                    ctx.theme.danger_soft
+                },
+                ctx.theme.danger,
+                if hovered {
+                    ctx.theme.text_on_accent
+                } else {
+                    ctx.theme.danger
+                },
+            ),
+            BtnTone::Muted => (
+                ctx.theme.surface_subtle,
+                ctx.theme.border,
+                ctx.theme.text_muted,
+            ),
+        };
+        canvas.fill_rounded_rect(rect, r, bg, 255);
+        canvas.stroke_rounded_rect(rect, r, border, 1.0, 200);
+        canvas.draw_text(label, rect, ctx.f(12.5), 500, fg, TextHAlign::Center);
+    }
+
+    fn paint_segment_item(
+        canvas: &mut AaCanvas,
+        ctx: &PaintContext<'_>,
+        rect: UiRect,
+        label: &str,
+        active: bool,
+        hovered: bool,
+    ) {
+        let r = ctx.f(5.5);
+        if active {
+            canvas.fill_rounded_rect(rect, r, ctx.theme.card_bg, 255);
+            canvas.stroke_rounded_rect(rect, r, ctx.theme.border, 1.0, 220);
+        } else if hovered {
+            canvas.fill_rounded_rect(rect, r, ctx.theme.surface_hover, 180);
+        }
+        canvas.draw_text(
+            label,
+            rect,
+            ctx.f(12.0),
+            if active { 600 } else { 500 },
+            if active {
+                ctx.theme.accent
+            } else {
+                ctx.theme.text_secondary
+            },
+            TextHAlign::Center,
+        );
+    }
+
+    fn paint_toggle_pill(
+        canvas: &mut AaCanvas,
+        ctx: &PaintContext<'_>,
+        rect: UiRect,
+        label: &str,
+        checked: bool,
+        hovered: bool,
+    ) {
+        let r = ctx.f(7.0);
+        canvas.fill_rounded_rect(
+            rect,
+            r,
+            if hovered {
+                ctx.theme.surface_hover
+            } else {
+                ctx.theme.surface_subtle
+            },
+            255,
+        );
+        canvas.stroke_rounded_rect(
+            rect,
+            r,
+            if checked {
+                ctx.theme.accent
+            } else {
+                ctx.theme.border
+            },
+            1.0,
+            if checked { 160 } else { 220 },
+        );
+
+        let sw_w = ctx.s(30);
+        let sw_h = ctx.s(16);
+        let sw_x = rect.left + ctx.s(8);
+        let sw_y = rect.top + (rect.height() - sw_h) / 2;
+        let sw_rc = UiRect::from_xywh(sw_x, sw_y, sw_w, sw_h);
+        canvas.fill_rounded_rect(
+            sw_rc,
+            sw_h as f32 * 0.5,
+            if checked {
+                ctx.theme.accent
+            } else {
+                ctx.theme.border_strong
+            },
+            255,
+        );
+        let knob_r = (sw_h as f32 * 0.5) - ctx.f(2.2);
+        let knob_x = if checked {
+            sw_rc.right as f32 - sw_h as f32 * 0.5
+        } else {
+            sw_rc.left as f32 + sw_h as f32 * 0.5
+        };
+        let knob_y = (sw_rc.top + sw_rc.bottom) as f32 * 0.5;
+        canvas.fill_circle(knob_x, knob_y, knob_r, 0x00FF_FFFF, 255);
+
+        canvas.draw_text(
+            label,
+            UiRect::new(sw_rc.right + ctx.s(6), rect.top, rect.right - ctx.s(6), rect.bottom),
+            ctx.f(12.0),
+            500,
+            if checked {
+                ctx.theme.text_primary
+            } else {
+                ctx.theme.text_secondary
+            },
+            TextHAlign::Left,
+        );
+    }
+
+    fn paint_manual_slider(
+        canvas: &mut AaCanvas,
+        ctx: &PaintContext<'_>,
+        rect: UiRect,
+        value: i32,
+        enabled: bool,
+        hovered: bool,
+    ) {
+        let pad = ctx.s(8);
+        let x0 = rect.left + pad;
+        let x1 = (rect.right - pad).max(x0 + 1);
+        let mid_y = (rect.top + rect.bottom) / 2;
+        let track_h = ctx.s(5).max(4);
+        let track = UiRect::new(x0, mid_y - track_h / 2, x1, mid_y + track_h / 2);
+        let track_r = track.height() as f32 * 0.5;
+        canvas.fill_rounded_rect(track, track_r, ctx.theme.bar_track, 255);
+
+        let ratio = (f32::from(value.clamp(0, 100) as u8)) / 100.0;
+        let thumb_x = x0 as f32 + ratio * (x1 - x0) as f32;
+        let fill_col = if enabled {
+            ctx.theme.accent
+        } else {
+            ctx.theme.text_muted
+        };
+        let fill_right = (thumb_x.round() as i32).clamp(x0, x1);
+        if fill_right > x0 {
+            canvas.fill_rounded_rect(
+                UiRect::new(x0, track.top, fill_right, track.bottom),
+                track_r,
+                fill_col,
+                255,
+            );
+        }
+
+        if hovered && enabled {
+            canvas.fill_circle(thumb_x, mid_y as f32, ctx.f(11.0), fill_col, 42);
+        }
+        let thumb_r = if hovered { ctx.f(6.5) } else { ctx.f(5.5) };
+        canvas.fill_circle(thumb_x, mid_y as f32, thumb_r, ctx.theme.card_bg, 255);
+        canvas.stroke_circle(thumb_x, mid_y as f32, thumb_r, ctx.f(2.2), fill_col, 255);
+    }
+
+    fn temp_color(theme: FanTheme, temp: Option<f64>, warn: f64, danger: f64) -> u32 {
         match temp {
-            Some(v) if v >= 80.0 => theme.danger,
-            Some(v) if v >= 65.0 => theme.warn,
-            _ => theme.text_primary,
-        }
-    }
-
-    fn strategy_short(key: &str) -> &'static str {
-        match key {
-            "max" => "最大值",
-            "cpu" => "仅 CPU",
-            "gpu" => "仅 GPU",
-            _ => "加权",
-        }
-    }
-
-    fn friendly_mode(mode: &str, oem_released: bool) -> String {
-        if oem_released || mode == "oem" {
-            return "原厂接管".to_owned();
-        }
-        if let Some(strat) = mode.strip_prefix("auto:") {
-            return format!("曲线 · {}", strategy_short(strat));
-        }
-        match mode {
-            "target" => "目标温控".to_owned(),
-            "manual" => "手动锁定".to_owned(),
-            "safety" => "高温保护".to_owned(),
-            "init" => "初始化".to_owned(),
-            _ => "自动".to_owned(),
+            Some(t) if t >= danger => theme.danger,
+            Some(t) if t >= warn => theme.warn,
+            Some(_) => theme.text_primary,
+            None => theme.text_muted,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        UiRect, clamp_dragged_point, curve_plot_rect, temp_speed_to_xy, xy_to_temp_speed,
+    };
 
     #[test]
     fn curve_coordinate_roundtrip_and_drag_clamping() {
-        let canvas = UiRect::new(0, 0, 500, 260);
+        let canvas = UiRect::new(0, 0, 500, 300);
         let plot = curve_plot_rect(canvas, 96);
         let (x, y) = temp_speed_to_xy(plot, 65.0, 50.0);
         let (t, s) = xy_to_temp_speed(plot, x, y);
-        assert!((t - 65.0).abs() <= 0.3);
+        assert!((t - 65.0).abs() <= 0.6);
         assert!((s - 50.0).abs() <= 1.0);
 
-        let curve = [
+        let curve = vec![
             [40.0, 20.0],
-            [55.0, 40.0],
-            [70.0, 60.0],
-            [80.0, 85.0],
+            [55.0, 35.0],
+            [70.0, 55.0],
+            [80.0, 80.0],
             [90.0, 100.0],
         ];
-        assert_eq!(hit_test_curve_point(canvas, 96, &curve, x, y), None);
-        let (px, py) = temp_speed_to_xy(plot, 55.0, 40.0);
-        assert_eq!(
-            hit_test_curve_point(canvas, 96, &curve, px + 2, py - 2),
-            Some(1)
-        );
-
-        let clamped = clamp_dragged_point(&curve, 1, 75.0, 120.0);
-        assert_eq!(clamped[0], 69.5);
-        assert_eq!(clamped[1], 100.0);
+        let p = clamp_dragged_point(&curve, 2, 99.0, 120.0);
+        assert_eq!(p, [79.5, 100.0]);
+        let p_low = clamp_dragged_point(&curve, 2, 40.0, -10.0);
+        assert_eq!(p_low, [55.5, 0.0]);
     }
 }

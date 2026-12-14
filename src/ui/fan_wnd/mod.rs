@@ -1,6 +1,7 @@
-//! Modeless native Win32 Fan Control window integrating all ECC features directly inside
-//! TrafficMonitor without requiring a browser or local HTTP server.
+//! Modeless native Win32 Fan Control window powered by DirectWrite typography and 32-bit
+//! anti-aliased rendering — integrating all ECC features directly inside TrafficMonitor.
 
+pub mod canvas;
 pub mod charts;
 pub mod controls;
 pub mod layout;
@@ -14,18 +15,21 @@ mod win {
     use windows::Win32::Foundation::{BOOL, COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, HBRUSH, HDC, InvalidateRect,
+        BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, HBRUSH, HDC, HFONT, InvalidateRect,
         PAINTSTRUCT, SetBkColor, SetTextColor,
     };
-    use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         CBN_SELCHANGE, CreateWindowExW, DefWindowProcW, DestroyWindow, EN_KILLFOCUS, GetClientRect,
-        GetSystemMetrics, IDC_ARROW, LoadCursorW, MB_ICONQUESTION, MB_YESNO, MessageBoxW,
-        PostMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_RESTORE, SW_SHOW,
-        SetForegroundWindow, ShowWindow, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
-        WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_HSCROLL,
-        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SIZE, WNDCLASSW,
-        WS_OVERLAPPEDWINDOW,
+        GetSystemMetrics, IDC_ARROW, IDC_HAND, LoadCursorW, MB_ICONQUESTION, MB_YESNO,
+        MINMAXINFO, MessageBoxW, PostMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
+        SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor, SetForegroundWindow,
+        SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
+        WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
+        WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR,
+        WM_SIZE, WNDCLASSW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
     };
     use windows::core::PCWSTR;
 
@@ -33,26 +37,24 @@ mod win {
     use crate::ecc::EccClient;
     use crate::ecc::config::is_builtin_preset;
     use crate::ecc::types::{CONTROL_MODE_CURVE, CONTROL_MODE_TARGET, CURVE_POINTS, Point};
-    use crate::ui::render::DoubleBuffer;
     use crate::win32::{current_module, get_window_dpi, load_app_icon, scale_dpi, to_wide};
 
-    use super::charts::paint::{PaintContext, PaintFonts, paint_window};
+    use super::canvas::surface::AaCanvas;
+    use super::charts::paint::{PaintContext, paint_window};
     use super::charts::{
         clamp_dragged_point, curve_plot_rect, hit_test_curve_point, xy_to_temp_speed,
     };
     use super::controls::win::{
-        FanControls, IDC_FAN_AUTOSTART, IDC_FAN_MANUAL_CHK, IDC_FAN_MODE_CURVE,
-        IDC_FAN_MODE_TARGET, IDC_FAN_OEM, IDC_FAN_PRESET_ADD, IDC_FAN_PRESET_AUX,
-        IDC_FAN_PRESET_CMB, IDC_FAN_PRESET_SAVE, IDC_FAN_PT_SPEED_BASE, IDC_FAN_PT_TEMP_BASE,
-        IDC_FAN_RANGE_BASE, IDC_FAN_RESET_CURVE, IDC_FAN_STRATEGY_CMB, IDC_FAN_TARGET_APPLY,
-        IDC_FAN_TARGET_HYST, IDC_FAN_TARGET_KP, IDC_FAN_TARGET_TEMP, IDC_FAN_THEME, is_checked,
-        prompt_new_preset_name, set_enabled, set_text, slider_pos,
+        FanControls, IDC_FAN_PRESET_CMB, IDC_FAN_PT_SPEED_BASE, IDC_FAN_PT_TEMP_BASE,
+        IDC_FAN_STRATEGY_CMB, IDC_FAN_TARGET_HYST, IDC_FAN_TARGET_KP, IDC_FAN_TARGET_TEMP,
+        prompt_new_preset_name,
     };
-    use super::layout::{FanLayout, RANGE_MINUTES};
+    use super::layout::{FanLayout, RANGE_MINUTES, UiHitTarget};
     use super::theme::FanTheme;
-    use super::theme::gdi::create_ui_font;
+    use super::theme::gdi::create_control_font;
 
     const FAN_WND_CLASS: &str = "TrafficMonitorEccFanControlWnd";
+    const WM_MOUSELEAVE: u32 = 0x02A3;
     pub const WM_FAN_WND_CHANGED: u32 = WM_APP + 210;
 
     struct FanWndState {
@@ -63,14 +65,18 @@ mod win {
         client_w: i32,
         client_h: i32,
         theme: FanTheme,
-        fonts: PaintFonts,
-        window_brush: HBRUSH,
-        card_brush: HBRUSH,
+        ctrl_font: HFONT,
+        input_brush: HBRUSH,
         layout: FanLayout,
         controls: FanControls,
         working_curve: Vec<Point>,
+        autostart_on: bool,
         dragging_point: Option<usize>,
+        dragging_slider: bool,
+        manual_slider_override: Option<i32>,
         hovered_point: Option<usize>,
+        hovered_target: Option<UiHitTarget>,
+        tracking_mouse: bool,
         history_hover_x: Option<i32>,
         history_minutes: i32,
         last_config_version: u64,
@@ -80,14 +86,10 @@ mod win {
 
     impl FanWndState {
         fn destroy_gdi(&mut self) {
-            // SAFETY: Deleting owned GDI fonts and brushes on window teardown.
+            // SAFETY: Deleting owned ClearType control font and input brush on teardown.
             unsafe {
-                let _ = DeleteObject(self.fonts.title);
-                let _ = DeleteObject(self.fonts.metric);
-                let _ = DeleteObject(self.fonts.body);
-                let _ = DeleteObject(self.fonts.small);
-                let _ = DeleteObject(self.window_brush);
-                let _ = DeleteObject(self.card_brush);
+                let _ = DeleteObject(self.ctrl_font);
+                let _ = DeleteObject(self.input_brush);
             }
         }
 
@@ -97,12 +99,10 @@ mod win {
                 return;
             }
             self.theme = next;
-            // SAFETY: Replacing cached theme brushes and toggling Win11 dark titlebar.
+            // SAFETY: Replacing cached edit/combo brush and updating Win11 dark titlebar.
             unsafe {
-                let _ = DeleteObject(self.window_brush);
-                let _ = DeleteObject(self.card_brush);
-                self.window_brush = CreateSolidBrush(COLORREF(self.theme.window_bg));
-                self.card_brush = CreateSolidBrush(COLORREF(self.theme.card_bg));
+                let _ = DeleteObject(self.input_brush);
+                self.input_brush = CreateSolidBrush(COLORREF(self.theme.input_bg));
                 let dark = BOOL::from(self.theme.is_dark);
                 let _ = DwmSetWindowAttribute(
                     self.hwnd,
@@ -111,6 +111,23 @@ mod win {
                     std::mem::size_of::<BOOL>() as u32,
                 );
             }
+        }
+
+        fn apply_dpi(&mut self, new_dpi: i32) {
+            if new_dpi == self.dpi || new_dpi < 72 {
+                return;
+            }
+            self.dpi = new_dpi;
+            let next_font = create_control_font(scale_dpi(13, new_dpi));
+            self.controls.set_font(next_font);
+            // SAFETY: Releasing old control font after assigning replacement font.
+            unsafe {
+                let _ = DeleteObject(self.ctrl_font);
+            }
+            self.ctrl_font = next_font;
+            self.layout = FanLayout::compute(self.client_w, self.client_h, self.dpi);
+            self.controls.reposition(&self.layout);
+            self.invalidate();
         }
 
         fn sync_all(&mut self, force: bool) {
@@ -122,14 +139,10 @@ mod win {
                 if let Ok(m) = state.config.time_entry.trim().parse::<i32>() {
                     self.history_minutes = m.clamp(1, 480);
                 }
+                self.autostart_on = autostart::is_auto_start_enabled();
                 self.apply_theme(&state.config.theme);
                 self.syncing = true;
-                self.controls.sync_from_state(
-                    &state,
-                    &self.working_curve,
-                    self.history_minutes,
-                    autostart::is_auto_start_enabled(),
-                );
+                self.controls.sync_from_state(&state, &self.working_curve);
                 self.syncing = false;
                 self.last_config_version = state.config_version;
             }
@@ -159,87 +172,11 @@ mod win {
             }
         }
 
-        fn handle_command(&mut self, id: u16, notify: u16) {
+        fn handle_child_command(&mut self, id: u16, notify: u16) {
             if self.syncing {
                 return;
             }
             match id {
-                IDC_FAN_THEME => {
-                    let next = if self.theme.is_dark { "light" } else { "dark" };
-                    match self.client.update_theme(next) {
-                        Ok(_) => {
-                            self.status_message = if next == "dark" {
-                                "已切换深色主题".to_owned()
-                            } else {
-                                "已切换浅色主题".to_owned()
-                            };
-                        }
-                        Err(e) => self.status_message = e,
-                    }
-                    self.sync_all(true);
-                }
-                IDC_FAN_OEM => {
-                    let snap = self.client.ui_snapshot();
-                    if snap.oem_released {
-                        self.client.reclaim_from_oem();
-                        self.status_message = "已恢复 ECC 接管风扇控制".to_owned();
-                    } else {
-                        self.client.release_to_oem();
-                        self.status_message = "已释放控制权（EC 写回 0xFF 交还原厂）".to_owned();
-                    }
-                    self.sync_all(true);
-                    self.notify_controller();
-                }
-                IDC_FAN_AUTOSTART => {
-                    let want = is_checked(self.controls.chk_autostart);
-                    match autostart::set_auto_start(want) {
-                        Ok(()) => {
-                            self.status_message = if want {
-                                "已开启一体开机自启（高权限免 UAC，支持电池模式）".to_owned()
-                            } else {
-                                "已关闭一体开机自启".to_owned()
-                            };
-                        }
-                        Err(e) => {
-                            self.status_message = format!("修改自启失败: {e}");
-                        }
-                    }
-                    self.sync_all(true);
-                    self.notify_controller();
-                }
-                IDC_FAN_MODE_CURVE => {
-                    match self.client.set_control_mode(CONTROL_MODE_CURVE) {
-                        Ok(_) => self.status_message = "已切换至阶梯曲线模式".to_owned(),
-                        Err(e) => self.status_message = e,
-                    }
-                    self.sync_all(true);
-                    self.notify_controller();
-                }
-                IDC_FAN_MODE_TARGET => {
-                    match self.client.set_control_mode(CONTROL_MODE_TARGET) {
-                        Ok(_) => self.status_message = "已切换至目标温度模式".to_owned(),
-                        Err(e) => self.status_message = e,
-                    }
-                    self.sync_all(true);
-                    self.notify_controller();
-                }
-                IDC_FAN_MANUAL_CHK => {
-                    let on = is_checked(self.controls.chk_manual);
-                    let spd = slider_pos(self.controls.slider_manual).clamp(0, 100);
-                    set_enabled(self.controls.slider_manual, on);
-                    match self.client.set_manual(on, spd) {
-                        Ok(_) => {
-                            self.status_message = if on {
-                                format!("手动锁定已开启：{spd}%")
-                            } else {
-                                "手动锁定已关闭".to_owned()
-                            };
-                        }
-                        Err(e) => self.status_message = e,
-                    }
-                    self.sync_all(true);
-                    self.notify_controller();
-                }
                 IDC_FAN_PRESET_CMB if notify == CBN_SELCHANGE as u16 => {
                     if let Some(key) = self.controls.selected_preset_key() {
                         match self.client.apply_preset(&key) {
@@ -253,19 +190,6 @@ mod win {
                         self.notify_controller();
                     }
                 }
-                IDC_FAN_PRESET_SAVE => {
-                    let key = self.client.ui_snapshot().active_preset_key;
-                    match self.client.save_preset(&key) {
-                        Ok(cfg) => {
-                            self.status_message =
-                                format!("当前曲线已保存至「{}」", cfg.active_preset_label());
-                        }
-                        Err(e) => self.status_message = e,
-                    }
-                    self.sync_all(true);
-                    self.notify_controller();
-                }
-                IDC_FAN_TARGET_APPLY => self.commit_target_params(),
                 IDC_FAN_TARGET_TEMP | IDC_FAN_TARGET_HYST | IDC_FAN_TARGET_KP
                     if notify == EN_KILLFOCUS as u16 =>
                 {
@@ -279,23 +203,6 @@ mod win {
                         }
                         self.sync_all(true);
                         self.notify_controller();
-                    }
-                }
-                IDC_FAN_RESET_CURVE => {
-                    match self.client.reset_to_balanced_curve() {
-                        Ok(_) => self.status_message = "已恢复平衡参考曲线".to_owned(),
-                        Err(e) => self.status_message = e,
-                    }
-                    self.sync_all(true);
-                    self.notify_controller();
-                }
-                x if (IDC_FAN_RANGE_BASE..IDC_FAN_RANGE_BASE + 8).contains(&x) => {
-                    let idx = (x - IDC_FAN_RANGE_BASE) as usize;
-                    if let Some(&min) = RANGE_MINUTES.get(idx) {
-                        self.history_minutes = min;
-                        let _ = self.client.update_time_entry(min);
-                        self.status_message = format!("时序回溯窗口已切换为 {min} 分钟");
-                        self.sync_all(true);
                     }
                 }
                 x if ((IDC_FAN_PT_TEMP_BASE..IDC_FAN_PT_TEMP_BASE + CURVE_POINTS as u16)
@@ -321,6 +228,116 @@ mod win {
             }
         }
 
+        fn handle_canvas_action(&mut self, target: UiHitTarget) {
+            match target {
+                UiHitTarget::ThemeButton => {
+                    let next = if self.theme.is_dark { "light" } else { "dark" };
+                    match self.client.update_theme(next) {
+                        Ok(_) => {
+                            self.status_message = if next == "dark" {
+                                "已切换深色主题".to_owned()
+                            } else {
+                                "已切换浅色主题".to_owned()
+                            };
+                        }
+                        Err(e) => self.status_message = e,
+                    }
+                    self.sync_all(true);
+                }
+                UiHitTarget::OemButton => {
+                    let snap = self.client.ui_snapshot();
+                    if snap.oem_released {
+                        self.client.reclaim_from_oem();
+                        self.status_message = "已恢复 ECC 接管风扇控制".to_owned();
+                    } else {
+                        self.client.release_to_oem();
+                        self.status_message = "已释放控制权（EC 写回 0xFF 交还原厂）".to_owned();
+                    }
+                    self.sync_all(true);
+                    self.notify_controller();
+                }
+                UiHitTarget::AutostartToggle => {
+                    let want = !self.autostart_on;
+                    match autostart::set_auto_start(want) {
+                        Ok(()) => {
+                            self.autostart_on = want;
+                            self.status_message = if want {
+                                "已开启一体开机自启（高权限免 UAC，支持电池模式）".to_owned()
+                            } else {
+                                "已关闭一体开机自启".to_owned()
+                            };
+                        }
+                        Err(e) => self.status_message = format!("修改自启失败: {e}"),
+                    }
+                    self.sync_all(true);
+                    self.notify_controller();
+                }
+                UiHitTarget::ModeCurve => {
+                    match self.client.set_control_mode(CONTROL_MODE_CURVE) {
+                        Ok(_) => self.status_message = "已切换至阶梯曲线模式".to_owned(),
+                        Err(e) => self.status_message = e,
+                    }
+                    self.sync_all(true);
+                    self.notify_controller();
+                }
+                UiHitTarget::ModeTarget => {
+                    match self.client.set_control_mode(CONTROL_MODE_TARGET) {
+                        Ok(_) => self.status_message = "已切换至目标温度模式".to_owned(),
+                        Err(e) => self.status_message = e,
+                    }
+                    self.sync_all(true);
+                    self.notify_controller();
+                }
+                UiHitTarget::ManualToggle => {
+                    let snap = self.client.ui_snapshot();
+                    let next_on = !snap.manual_enabled;
+                    let spd = snap.manual_speed.clamp(0, 100);
+                    match self.client.set_manual(next_on, spd) {
+                        Ok(_) => {
+                            self.status_message = if next_on {
+                                format!("手动锁定已开启：{spd}%")
+                            } else {
+                                "手动锁定已关闭".to_owned()
+                            };
+                        }
+                        Err(e) => self.status_message = e,
+                    }
+                    self.sync_all(true);
+                    self.notify_controller();
+                }
+                UiHitTarget::PresetSave => {
+                    let key = self.client.ui_snapshot().active_preset_key;
+                    match self.client.save_preset(&key) {
+                        Ok(cfg) => {
+                            self.status_message =
+                                format!("当前曲线已保存至「{}」", cfg.active_preset_label());
+                        }
+                        Err(e) => self.status_message = e,
+                    }
+                    self.sync_all(true);
+                    self.notify_controller();
+                }
+                UiHitTarget::TargetApply => self.commit_target_params(),
+                UiHitTarget::ResetCurve => {
+                    match self.client.reset_to_balanced_curve() {
+                        Ok(_) => self.status_message = "已恢复平衡参考曲线".to_owned(),
+                        Err(e) => self.status_message = e,
+                    }
+                    self.sync_all(true);
+                    self.notify_controller();
+                }
+                UiHitTarget::RangeChip(idx) => {
+                    if let Some(&min) = RANGE_MINUTES.get(idx) {
+                        self.history_minutes = min;
+                        let _ = self.client.update_time_entry(min);
+                        self.status_message = format!("时序回溯窗口已切换为 {min} 分钟");
+                        self.sync_all(true);
+                    }
+                }
+                UiHitTarget::ManualSlider | UiHitTarget::PresetAdd | UiHitTarget::PresetAux => {}
+            }
+        }
+
         fn commit_target_params(&mut self) {
             let state = self.client.panel_state(1);
             let (t, h, k) = self.controls.read_target_params(&state.config);
@@ -338,20 +355,19 @@ mod win {
             self.notify_controller();
         }
 
-        fn handle_slider(&mut self) {
-            if self.syncing {
+        fn start_mouse_tracking(&mut self) {
+            if self.tracking_mouse {
                 return;
             }
-            let spd = slider_pos(self.controls.slider_manual).clamp(0, 100);
-            set_text(self.controls.lbl_manual_val, &format!("{spd}%"));
-            if is_checked(self.controls.chk_manual) {
-                if let Err(e) = self.client.set_manual(true, spd) {
-                    self.status_message = e;
-                } else {
-                    self.status_message = format!("手动固定转速：{spd}%");
-                }
-                self.notify_controller();
-                self.invalidate();
+            let mut tme = TRACKMOUSEEVENT {
+                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: self.hwnd,
+                dwHoverTime: 0,
+            };
+            // SAFETY: Requesting WM_MOUSELEAVE notification for hover state cleanup.
+            if unsafe { TrackMouseEvent(&mut tme) }.is_ok() {
+                self.tracking_mouse = true;
             }
         }
 
@@ -365,15 +381,37 @@ mod win {
             ) {
                 self.dragging_point = Some(idx);
                 self.hovered_point = Some(idx);
-                // SAFETY: Capturing mouse during curve point drag.
+                // SAFETY: Capturing mouse during curve node drag.
                 unsafe {
                     let _ = SetCapture(self.hwnd);
                 }
                 self.invalidate();
+                return;
+            }
+
+            if self.layout.slider_manual.contains(mx, my) {
+                let spd = self.layout.slider_value_for_x(mx, self.dpi);
+                self.dragging_slider = true;
+                self.manual_slider_override = Some(spd);
+                // SAFETY: Capturing mouse during smooth manual slider drag.
+                unsafe {
+                    let _ = SetCapture(self.hwnd);
+                }
+                let _ = self.client.set_manual(true, spd);
+                self.status_message = format!("手动固定转速：{spd}%");
+                self.notify_controller();
+                self.invalidate();
+                return;
+            }
+
+            if let Some(target) = self.layout.hit_test(mx, my) {
+                self.handle_canvas_action(target);
             }
         }
 
         fn handle_mouse_move(&mut self, mx: i32, my: i32) {
+            self.start_mouse_tracking();
+
             if let Some(idx) = self.dragging_point {
                 let plot = curve_plot_rect(self.layout.curve_canvas, self.dpi);
                 let (raw_t, raw_s) = xy_to_temp_speed(plot, mx, my);
@@ -394,7 +432,19 @@ mod win {
                 return;
             }
 
-            let new_hover = if self.layout.curve_canvas.contains(mx, my) {
+            if self.dragging_slider {
+                let spd = self.layout.slider_value_for_x(mx, self.dpi);
+                if self.manual_slider_override != Some(spd) {
+                    self.manual_slider_override = Some(spd);
+                    let _ = self.client.set_manual(true, spd);
+                    self.status_message = format!("手动固定转速：{spd}%");
+                    self.notify_controller();
+                    self.invalidate();
+                }
+                return;
+            }
+
+            let new_hover_pt = if self.layout.curve_canvas.contains(mx, my) {
                 hit_test_curve_point(
                     self.layout.curve_canvas,
                     self.dpi,
@@ -405,13 +455,18 @@ mod win {
             } else {
                 None
             };
+            let new_target = self.layout.hit_test(mx, my);
             let new_hist_x = if self.layout.history_canvas.contains(mx, my) {
                 Some(mx)
             } else {
                 None
             };
-            if new_hover != self.hovered_point || new_hist_x != self.history_hover_x {
-                self.hovered_point = new_hover;
+            if new_hover_pt != self.hovered_point
+                || new_target != self.hovered_target
+                || new_hist_x != self.history_hover_x
+            {
+                self.hovered_point = new_hover_pt;
+                self.hovered_target = new_target;
                 self.history_hover_x = new_hist_x;
                 self.invalidate();
             }
@@ -430,7 +485,38 @@ mod win {
                 }
                 self.sync_all(true);
                 self.notify_controller();
+            } else if self.dragging_slider {
+                self.dragging_slider = false;
+                let final_spd = self.manual_slider_override.take();
+                // SAFETY: Releasing mouse capture at slider drag end.
+                let _ = unsafe { ReleaseCapture() };
+                if let Some(spd) = final_spd {
+                    let _ = self.client.set_manual(true, spd);
+                    self.status_message = format!("手动锁定已保存：{spd}%");
+                }
+                self.sync_all(true);
+                self.notify_controller();
             }
+        }
+
+        fn handle_mouse_leave(&mut self) {
+            self.tracking_mouse = false;
+            if self.hovered_point.is_some()
+                || self.hovered_target.is_some()
+                || self.history_hover_x.is_some()
+            {
+                self.hovered_point = None;
+                self.hovered_target = None;
+                self.history_hover_x = None;
+                self.invalidate();
+            }
+        }
+
+        fn wants_hand_cursor(&self) -> bool {
+            self.dragging_point.is_some()
+                || self.dragging_slider
+                || self.hovered_point.is_some()
+                || self.hovered_target.is_some()
         }
     }
 
@@ -472,8 +558,8 @@ mod win {
             }
 
             let dpi = get_window_dpi(controller_hwnd);
-            let win_w = scale_dpi(1140, dpi);
-            let win_h = scale_dpi(740, dpi);
+            let win_w = scale_dpi(1160, dpi);
+            let win_h = scale_dpi(760, dpi);
             // SAFETY: Querying primary monitor dimensions to center window.
             let (scr_w, scr_h) =
                 unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
@@ -481,13 +567,13 @@ mod win {
             let y = ((scr_h - win_h) / 2).max(20);
             let title_w = to_wide("TrafficMonitor-ECC 风扇控制");
 
-            // SAFETY: Creating overlapped resizable desktop window.
+            // SAFETY: Creating overlapped resizable desktop window with WS_CLIPCHILDREN.
             let Ok(hwnd) = (unsafe {
                 CreateWindowExW(
                     WINDOW_EX_STYLE(0),
                     PCWSTR(cls_w.as_ptr()),
                     PCWSTR(title_w.as_ptr()),
-                    WS_OVERLAPPEDWINDOW,
+                    WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                     x,
                     y,
                     win_w,
@@ -517,15 +603,10 @@ mod win {
                 .unwrap_or(5)
                 .clamp(1, 480);
             let theme = FanTheme::from_name(&init_state.config.theme);
+            let ctrl_font = create_control_font(scale_dpi(13, actual_dpi));
 
-            let fonts = PaintFonts {
-                title: create_ui_font(scale_dpi(17, actual_dpi), true),
-                metric: create_ui_font(scale_dpi(26, actual_dpi), true),
-                body: create_ui_font(scale_dpi(13, actual_dpi), false),
-                small: create_ui_font(scale_dpi(12, actual_dpi), false),
-            };
-            // SAFETY: Creating cached GDI background brushes and setting dark titlebar attribute.
-            let (window_brush, card_brush) = unsafe {
+            // SAFETY: Creating input brush and configuring Win11 dark titlebar attribute.
+            let input_brush = unsafe {
                 let dark = BOOL::from(theme.is_dark);
                 let _ = DwmSetWindowAttribute(
                     hwnd,
@@ -533,14 +614,11 @@ mod win {
                     (&dark as *const BOOL).cast::<c_void>(),
                     std::mem::size_of::<BOOL>() as u32,
                 );
-                (
-                    CreateSolidBrush(COLORREF(theme.window_bg)),
-                    CreateSolidBrush(COLORREF(theme.card_bg)),
-                )
+                CreateSolidBrush(COLORREF(theme.input_bg))
             };
 
             let layout = FanLayout::compute(cw, ch, actual_dpi);
-            let controls = FanControls::create(hwnd, fonts.body, &layout);
+            let controls = FanControls::create(hwnd, ctrl_font, &layout);
 
             let mut st = FanWndState {
                 hwnd,
@@ -550,14 +628,18 @@ mod win {
                 client_w: cw,
                 client_h: ch,
                 theme,
-                fonts,
-                window_brush,
-                card_brush,
+                ctrl_font,
+                input_brush,
                 layout,
                 controls,
                 working_curve: init_state.config.curve.clone(),
+                autostart_on: autostart::is_auto_start_enabled(),
                 dragging_point: None,
+                dragging_slider: false,
+                manual_slider_override: None,
                 hovered_point: None,
+                hovered_target: None,
+                tracking_mouse: false,
                 history_hover_x: None,
                 history_minutes,
                 last_config_version: 0,
@@ -603,7 +685,7 @@ mod win {
                         if st.syncing {
                             None
                         } else {
-                            Some((st.hwnd, st.fonts.body, st.dpi, st.client.clone()))
+                            Some((st.hwnd, st.ctrl_font, st.dpi, st.client.clone()))
                         }
                     })
                 })
@@ -659,7 +741,7 @@ mod win {
         };
         let p_w = to_wide(&prompt);
         let t_w = to_wide("风扇挡位确认");
-        // SAFETY: Showing confirmation message box owned by fan window without holding RefCell borrow.
+        // SAFETY: Showing confirmation message box without holding FAN_WND RefCell borrow.
         let ans = unsafe {
             MessageBoxW(
                 owner,
@@ -705,15 +787,42 @@ mod win {
         match msg {
             WM_ERASEBKGND => LRESULT(1),
             WM_GETMINMAXINFO => {
-                let ptr = lparam.0 as *mut windows::Win32::UI::WindowsAndMessaging::MINMAXINFO;
+                let ptr = lparam.0 as *mut MINMAXINFO;
                 if !ptr.is_null() {
                     let dpi = get_window_dpi(hwnd);
                     // SAFETY: Updating system-provided MINMAXINFO minimum tracking size.
                     unsafe {
-                        (*ptr).ptMinTrackSize.x = scale_dpi(940, dpi);
-                        (*ptr).ptMinTrackSize.y = scale_dpi(660, dpi);
+                        (*ptr).ptMinTrackSize.x = scale_dpi(960, dpi);
+                        (*ptr).ptMinTrackSize.y = scale_dpi(680, dpi);
                     }
                 }
+                LRESULT(0)
+            }
+            WM_DPICHANGED => {
+                let new_dpi = (wparam.0 & 0xFFFF) as i32;
+                let suggested = lparam.0 as *const RECT;
+                if !suggested.is_null() {
+                    // SAFETY: Resizing window to Win32-suggested DPI rect.
+                    unsafe {
+                        let rc = *suggested;
+                        let _ = SetWindowPos(
+                            hwnd,
+                            None,
+                            rc.left,
+                            rc.top,
+                            rc.right - rc.left,
+                            rc.bottom - rc.top,
+                            SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                }
+                let _ = FAN_WND.try_with(|c| {
+                    if let Ok(mut g) = c.try_borrow_mut()
+                        && let Some(st) = g.as_mut()
+                    {
+                        st.apply_dpi(new_dpi);
+                    }
+                });
                 LRESULT(0)
             }
             WM_SIZE => {
@@ -736,61 +845,49 @@ mod win {
             }
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
-                // SAFETY: Standard BeginPaint/EndPaint pair with DoubleBuffer off-screen blit.
+                // SAFETY: BeginPaint/EndPaint pair with 32-bit BGRA AaCanvas blit.
                 let dc = unsafe { BeginPaint(hwnd, &mut ps) };
                 let _ = FAN_WND.try_with(|c| {
                     if let Ok(g) = c.try_borrow()
                         && let Some(st) = g.as_ref()
-                        && let Some(buf) = DoubleBuffer::new(dc, st.client_w, st.client_h)
+                        && let Some(mut canvas) = AaCanvas::new(dc, st.client_w, st.client_h)
                     {
                         let state = st.client.panel_state(i64::from(st.history_minutes));
                         let ctx = PaintContext {
-                            dc: buf.dc(),
-                            client_w: st.client_w,
-                            client_h: st.client_h,
                             dpi: st.dpi,
                             theme: st.theme,
-                            fonts: &st.fonts,
                             layout: &st.layout,
                             state: &state,
                             working_curve: &st.working_curve,
+                            autostart_on: st.autostart_on,
+                            manual_slider_override: st.manual_slider_override,
                             dragging_point: st.dragging_point,
                             hovered_point: st.hovered_point,
+                            hovered_target: st.hovered_target,
                             history_hover_x: st.history_hover_x,
                             history_minutes: st.history_minutes,
                             status_message: &st.status_message,
                         };
-                        paint_window(&ctx);
+                        paint_window(&mut canvas, &ctx);
                     }
                 });
                 // SAFETY: Completing BeginPaint started above.
                 let _ = unsafe { EndPaint(hwnd, &ps) };
                 LRESULT(0)
             }
-            WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
+            WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
                 let hdc = HDC(wparam.0 as *mut c_void);
-                let ctrl = HWND(lparam.0 as *mut c_void);
                 let mut ret = LRESULT(0);
                 let _ = FAN_WND.try_with(|c| {
                     if let Ok(g) = c.try_borrow()
                         && let Some(st) = g.as_ref()
                     {
-                        let bg = if st.controls.is_window_bg_label(ctrl) {
-                            st.theme.window_bg
-                        } else {
-                            st.theme.card_bg
-                        };
-                        let brush = if st.controls.is_window_bg_label(ctrl) {
-                            st.window_brush
-                        } else {
-                            st.card_brush
-                        };
-                        // SAFETY: Setting text and background colors on control DC.
+                        // SAFETY: Styling native Edit/ComboBox DC colors to match theme.
                         unsafe {
                             SetTextColor(hdc, COLORREF(st.theme.text_primary));
-                            SetBkColor(hdc, COLORREF(bg));
+                            SetBkColor(hdc, COLORREF(st.theme.input_bg));
                         }
-                        ret = LRESULT(brush.0 as isize);
+                        ret = LRESULT(st.input_brush.0 as isize);
                     }
                 });
                 if ret.0 != 0 {
@@ -802,41 +899,63 @@ mod win {
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 let notify = ((wparam.0 >> 16) & 0xFFFF) as u16;
-                if id == IDC_FAN_PRESET_ADD {
-                    handle_preset_add_modal();
-                } else if id == IDC_FAN_PRESET_AUX {
-                    handle_preset_aux_modal();
-                } else {
-                    let _ = FAN_WND.try_with(|c| {
-                        if let Ok(mut g) = c.try_borrow_mut()
-                            && let Some(st) = g.as_mut()
-                        {
-                            st.handle_command(id, notify);
-                        }
-                    });
-                }
-                LRESULT(0)
-            }
-            WM_HSCROLL => {
                 let _ = FAN_WND.try_with(|c| {
                     if let Ok(mut g) = c.try_borrow_mut()
                         && let Some(st) = g.as_mut()
                     {
-                        st.handle_slider();
+                        st.handle_child_command(id, notify);
                     }
                 });
                 LRESULT(0)
+            }
+            WM_SETCURSOR => {
+                let hit_client = (lparam.0 & 0xFFFF) as u32 == 1;
+                if hit_client {
+                    let want_hand = FAN_WND
+                        .try_with(|c| {
+                            c.try_borrow()
+                                .ok()
+                                .and_then(|g| g.as_ref().map(FanWndState::wants_hand_cursor))
+                                .unwrap_or(false)
+                        })
+                        .unwrap_or(false);
+                    if want_hand {
+                        // SAFETY: Displaying standard hand cursor over interactive canvas elements.
+                        unsafe {
+                            if let Ok(cur) = LoadCursorW(None, IDC_HAND) {
+                                let _ = SetCursor(cur);
+                                return LRESULT(1);
+                            }
+                        }
+                    }
+                }
+                // SAFETY: Default cursor handling for window frame and non-interactive areas.
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
             }
             WM_LBUTTONDOWN => {
                 let mx = (lparam.0 & 0xFFFF) as i16 as i32;
                 let my = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                let _ = FAN_WND.try_with(|c| {
-                    if let Ok(mut g) = c.try_borrow_mut()
-                        && let Some(st) = g.as_mut()
-                    {
-                        st.handle_lbutton_down(mx, my);
+                let modal_target = FAN_WND
+                    .try_with(|c| {
+                        c.try_borrow()
+                            .ok()
+                            .and_then(|g| g.as_ref().and_then(|st| st.layout.hit_test(mx, my)))
+                    })
+                    .ok()
+                    .flatten();
+                match modal_target {
+                    Some(UiHitTarget::PresetAdd) => handle_preset_add_modal(),
+                    Some(UiHitTarget::PresetAux) => handle_preset_aux_modal(),
+                    _ => {
+                        let _ = FAN_WND.try_with(|c| {
+                            if let Ok(mut g) = c.try_borrow_mut()
+                                && let Some(st) = g.as_mut()
+                            {
+                                st.handle_lbutton_down(mx, my);
+                            }
+                        });
                     }
-                });
+                }
                 LRESULT(0)
             }
             WM_MOUSEMOVE => {
@@ -857,6 +976,16 @@ mod win {
                         && let Some(st) = g.as_mut()
                     {
                         st.handle_lbutton_up();
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_MOUSELEAVE => {
+                let _ = FAN_WND.try_with(|c| {
+                    if let Ok(mut g) = c.try_borrow_mut()
+                        && let Some(st) = g.as_mut()
+                    {
+                        st.handle_mouse_leave();
                     }
                 });
                 LRESULT(0)

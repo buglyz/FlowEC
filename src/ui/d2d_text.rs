@@ -8,6 +8,7 @@
 #[cfg(windows)]
 mod win {
     use std::cell::RefCell;
+    use std::collections::HashMap;
     use std::ffi::c_void;
 
     use windows::Win32::Foundation::{BOOL, RECT};
@@ -18,7 +19,8 @@ mod win {
         DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
         DWRITE_STRIKETHROUGH, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
         DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
-        DWRITE_TEXTURE_ALIASED_1x1, DWRITE_TEXTURE_CLEARTYPE_3x1, DWRITE_UNDERLINE,
+        DWRITE_TEXTURE_ALIASED_1x1, DWRITE_TEXTURE_CLEARTYPE_3x1,
+        DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_UNDERLINE,
         DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteInlineObject,
         IDWritePixelSnapping_Impl, IDWriteTextFormat, IDWriteTextRenderer,
         IDWriteTextRenderer_Impl,
@@ -277,6 +279,7 @@ mod win {
         renderer: IDWriteTextRenderer,
         cached_format_key: String,
         cached_format: Option<IDWriteTextFormat>,
+        ui_formats: HashMap<(String, i32, i32), IDWriteTextFormat>,
         scratch: Vec<u8>,
     }
 
@@ -294,8 +297,123 @@ mod win {
                 renderer,
                 cached_format_key: String::new(),
                 cached_format: None,
+                ui_formats: HashMap::new(),
                 scratch: Vec::with_capacity(4096),
             })
+        }
+
+        fn get_or_create_ui_format(
+            &mut self,
+            face: &str,
+            px_size: f32,
+            weight: i32,
+        ) -> Option<IDWriteTextFormat> {
+            let size_key = (px_size * 10.0).round() as i32;
+            let key = (face.to_owned(), size_key, weight);
+            if let Some(fmt) = self.ui_formats.get(&key) {
+                return Some(fmt.clone());
+            }
+
+            let face_w = to_wide(face);
+            let locale_w = to_wide("zh-CN");
+            // SAFETY: Creating DirectWrite text format with exact pixel size and weight.
+            let fmt = unsafe {
+                self.dwrite_factory.CreateTextFormat(
+                    PCWSTR(face_w.as_ptr()),
+                    None,
+                    DWRITE_FONT_WEIGHT(weight),
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    px_size.max(8.0),
+                    PCWSTR(locale_w.as_ptr()),
+                )
+            }
+            .ok()?;
+
+            // SAFETY: Configuring single-line centered paragraph with ellipsis trimming.
+            unsafe {
+                let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                let _ = fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                let trimming = DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    delimiter: 0,
+                    delimiterCount: 0,
+                };
+                if let Ok(ellipsis) = self.dwrite_factory.CreateEllipsisTrimmingSign(&fmt) {
+                    let _ = fmt.SetTrimming(&trimming, &ellipsis);
+                }
+            }
+
+            if self.ui_formats.len() > 32 {
+                self.ui_formats.clear();
+            }
+            self.ui_formats.insert(key, fmt.clone());
+            Some(fmt)
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn draw_text_px(
+            &mut self,
+            pixels: &mut [u8],
+            surface_w: i32,
+            surface_h: i32,
+            face: &str,
+            px_size: f32,
+            weight: i32,
+            text: &str,
+            rect: RECT,
+            colorref: u32,
+            align: TextHAlign,
+        ) -> bool {
+            let rw = (rect.right - rect.left) as f32;
+            let rh = (rect.bottom - rect.top) as f32;
+            if rw <= 0.0 || rh <= 0.0 || surface_w <= 0 || surface_h <= 0 || text.is_empty() {
+                return true;
+            }
+            let Some(fmt) = self.get_or_create_ui_format(face, px_size, weight) else {
+                return false;
+            };
+            let wide: Vec<u16> = text.encode_utf16().collect();
+            if wide.is_empty() {
+                return true;
+            }
+
+            let dwrite_align = match align {
+                TextHAlign::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+                TextHAlign::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                TextHAlign::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+            };
+
+            let r = (colorref & 0xFF) as u8;
+            let g = ((colorref >> 8) & 0xFF) as u8;
+            let b = ((colorref >> 16) & 0xFF) as u8;
+
+            // SAFETY: Rendering DirectWrite layout directly into caller's 32-bit BGRA DIB.
+            unsafe {
+                let _ = fmt.SetTextAlignment(dwrite_align);
+                let Ok(layout) = self.dwrite_factory.CreateTextLayout(&wide, &fmt, rw, rh) else {
+                    return false;
+                };
+                let mut ctx = DibDrawContext {
+                    pixels,
+                    surface_w,
+                    surface_h,
+                    clip: rect,
+                    r,
+                    g,
+                    b,
+                    scratch: &mut self.scratch,
+                };
+                let ctx_ptr = (&mut ctx as *mut DibDrawContext<'_>).cast::<c_void>();
+                layout
+                    .Draw(
+                        Some(ctx_ptr),
+                        &self.renderer,
+                        rect.left as f32,
+                        rect.top as f32,
+                    )
+                    .is_ok()
+            }
         }
 
         fn get_or_create_format(&mut self, font: &FontInfo, dpi: i32) -> Option<IDWriteTextFormat> {
@@ -478,7 +596,28 @@ mod win {
         })
         .unwrap_or(false)
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_text_dwrite_px(
+        pixels: &mut [u8],
+        surface_w: i32,
+        surface_h: i32,
+        face: &str,
+        px_size: f32,
+        weight: i32,
+        text: &str,
+        rect: RECT,
+        colorref: u32,
+        align: TextHAlign,
+    ) -> bool {
+        with_engine(|eng| {
+            eng.draw_text_px(
+                pixels, surface_w, surface_h, face, px_size, weight, text, rect, colorref, align,
+            )
+        })
+        .unwrap_or(false)
+    }
 }
 
 #[cfg(windows)]
-pub use win::{TextHAlign, draw_text_dwrite, measure_text_width_dwrite};
+pub use win::{TextHAlign, draw_text_dwrite, draw_text_dwrite_px, measure_text_width_dwrite};
