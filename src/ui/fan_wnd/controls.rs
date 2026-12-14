@@ -11,10 +11,10 @@ pub mod win {
     use windows::Win32::Graphics::Gdi::HFONT;
     use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
     use windows::Win32::UI::WindowsAndMessaging::{
-        BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL,
-        CBS_DROPDOWNLIST, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-        ES_AUTOHSCROLL, ES_CENTER, GetMessageW, GetWindowRect, GetWindowTextW, HMENU, MSG,
-        MoveWindow, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW, SetForegroundWindow,
+        BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBS_DROPDOWNLIST,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL,
+        ES_CENTER, GetMessageW, GetWindowRect, GetWindowTextW, HMENU, MSG, MoveWindow,
+        PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW, SetForegroundWindow,
         SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
         WM_COMMAND, WM_KEYDOWN, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
         WS_EX_CLIENTEDGE, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
@@ -190,7 +190,10 @@ pub mod win {
             self.strategy_keys.get(idx).cloned()
         }
 
-        pub fn read_target_params(&self, fallback: &crate::ecc::config::EccConfig) -> (f64, f64, f64) {
+        pub fn read_target_params(
+            &self,
+            fallback: &crate::ecc::config::EccConfig,
+        ) -> (f64, f64, f64) {
             let temp = get_text(self.edit_target_temp)
                 .trim()
                 .parse::<f64>()
@@ -445,11 +448,7 @@ pub mod win {
             "请输入新挡位名称（将保存当前曲线与策略）：",
             UiRect::from_xywh(s(16), s(14), w - s(40), s(20)),
         );
-        let edit = create_prompt_edit(
-            dlg,
-            font,
-            UiRect::from_xywh(s(16), s(40), w - s(40), s(26)),
-        );
+        let edit = create_prompt_edit(dlg, font, UiRect::from_xywh(s(16), s(40), w - s(40), s(26)));
         let _ = create_prompt_btn(
             dlg,
             font,

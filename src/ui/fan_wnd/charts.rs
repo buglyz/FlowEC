@@ -95,9 +95,7 @@ pub mod paint {
     use crate::ecc::types::{CONTROL_MODE_TARGET, FanPanelState, HistorySample, Point};
     use crate::ui::d2d_text::TextHAlign;
     use crate::ui::fan_wnd::canvas::surface::AaCanvas;
-    use crate::ui::fan_wnd::layout::{
-        FanLayout, RANGE_LABELS, RANGE_MINUTES, UiHitTarget, UiRect,
-    };
+    use crate::ui::fan_wnd::layout::{FanLayout, RANGE_LABELS, RANGE_MINUTES, UiHitTarget, UiRect};
     use crate::ui::fan_wnd::theme::FanTheme;
     use crate::win32::scale_dpi;
 
@@ -209,7 +207,12 @@ pub mod paint {
         canvas.fill_circle(dot_x, dot_y, ctx.f(3.5), status_col, 255);
         canvas.draw_text(
             &status_txt,
-            UiRect::new(pill.left + ctx.s(22), pill.top, pill.right - ctx.s(10), pill.bottom),
+            UiRect::new(
+                pill.left + ctx.s(22),
+                pill.top,
+                pill.right - ctx.s(10),
+                pill.bottom,
+            ),
             ctx.f(12.0),
             500,
             status_col,
@@ -553,7 +556,11 @@ pub mod paint {
             canvas,
             ctx,
             ctx.layout.btn_preset_aux,
-            if is_builtin { "恢复默认" } else { "删除挡位" },
+            if is_builtin {
+                "恢复默认"
+            } else {
+                "删除挡位"
+            },
             ctx.hovered_target == Some(UiHitTarget::PresetAux),
             if is_builtin {
                 BtnTone::Secondary
@@ -660,7 +667,12 @@ pub mod paint {
             );
             canvas.draw_text(
                 &format!("{pct}%"),
-                UiRect::new(area.left + ctx.s(2), y - ctx.s(8), plot.left - ctx.s(6), y + ctx.s(8)),
+                UiRect::new(
+                    area.left + ctx.s(2),
+                    y - ctx.s(8),
+                    plot.left - ctx.s(6),
+                    y + ctx.s(8),
+                ),
                 ctx.f(11.0),
                 400,
                 ctx.theme.text_muted,
@@ -898,7 +910,11 @@ pub mod paint {
                 );
             }
             lx += ctx.s(20);
-            let txt_w = if name.len() <= 3 { ctx.s(36) } else { ctx.s(58) };
+            let txt_w = if name.len() <= 3 {
+                ctx.s(36)
+            } else {
+                ctx.s(58)
+            };
             canvas.draw_text(
                 name,
                 UiRect::new(lx, leg_y, lx + txt_w, leg_y + leg_h),
@@ -911,7 +927,12 @@ pub mod paint {
         }
         canvas.draw_text(
             "纵轴 °C / %",
-            UiRect::new(area.right - ctx.s(84), leg_y, area.right - ctx.s(10), leg_y + leg_h),
+            UiRect::new(
+                area.right - ctx.s(84),
+                leg_y,
+                area.right - ctx.s(10),
+                leg_y + leg_h,
+            ),
             ctx.f(11.0),
             400,
             ctx.theme.text_muted,
@@ -937,7 +958,12 @@ pub mod paint {
             );
             canvas.draw_text(
                 &val.to_string(),
-                UiRect::new(area.left + ctx.s(2), y - ctx.s(8), plot.left - ctx.s(6), y + ctx.s(8)),
+                UiRect::new(
+                    area.left + ctx.s(2),
+                    y - ctx.s(8),
+                    plot.left - ctx.s(6),
+                    y + ctx.s(8),
+                ),
                 ctx.f(11.0),
                 400,
                 ctx.theme.text_muted,
@@ -973,11 +999,26 @@ pub mod paint {
                 TextHAlign::Center
             };
             let lr = if i == 0 {
-                UiRect::new(plot.left, plot.bottom + ctx.s(4), plot.left + ctx.s(68), plot.bottom + ctx.s(20))
+                UiRect::new(
+                    plot.left,
+                    plot.bottom + ctx.s(4),
+                    plot.left + ctx.s(68),
+                    plot.bottom + ctx.s(20),
+                )
             } else if i == 4 {
-                UiRect::new(plot.right - ctx.s(68), plot.bottom + ctx.s(4), plot.right, plot.bottom + ctx.s(20))
+                UiRect::new(
+                    plot.right - ctx.s(68),
+                    plot.bottom + ctx.s(4),
+                    plot.right,
+                    plot.bottom + ctx.s(20),
+                )
             } else {
-                UiRect::new(x - ctx.s(34), plot.bottom + ctx.s(4), x + ctx.s(34), plot.bottom + ctx.s(20))
+                UiRect::new(
+                    x - ctx.s(34),
+                    plot.bottom + ctx.s(4),
+                    x + ctx.s(34),
+                    plot.bottom + ctx.s(20),
+                )
             };
             canvas.draw_text(&label, lr, ctx.f(11.0), 400, ctx.theme.text_muted, align);
         }
@@ -995,10 +1036,50 @@ pub mod paint {
         }
 
         let line_w = ctx.f(2.0);
-        draw_history_series(canvas, plot, hist, start_ms, span_ms, ctx.theme.cpu_line, line_w, false, |sp| sp.cpu);
-        draw_history_series(canvas, plot, hist, start_ms, span_ms, ctx.theme.gpu_line, line_w, false, |sp| sp.gpu);
-        draw_history_series(canvas, plot, hist, start_ms, span_ms, ctx.theme.target_line, ctx.f(1.6), true, |sp| sp.target_temp);
-        draw_history_series(canvas, plot, hist, start_ms, span_ms, ctx.theme.fan_line, line_w, false, |sp| Some(f64::from(sp.speed.clamp(0, 100))));
+        draw_history_series(
+            canvas,
+            plot,
+            hist,
+            start_ms,
+            span_ms,
+            ctx.theme.cpu_line,
+            line_w,
+            false,
+            |sp| sp.cpu,
+        );
+        draw_history_series(
+            canvas,
+            plot,
+            hist,
+            start_ms,
+            span_ms,
+            ctx.theme.gpu_line,
+            line_w,
+            false,
+            |sp| sp.gpu,
+        );
+        draw_history_series(
+            canvas,
+            plot,
+            hist,
+            start_ms,
+            span_ms,
+            ctx.theme.target_line,
+            ctx.f(1.6),
+            true,
+            |sp| sp.target_temp,
+        );
+        draw_history_series(
+            canvas,
+            plot,
+            hist,
+            start_ms,
+            span_ms,
+            ctx.theme.fan_line,
+            line_w,
+            false,
+            |sp| Some(f64::from(sp.speed.clamp(0, 100))),
+        );
 
         // Hover crosshair + highlight dots + bottom readout
         let readout_rc = UiRect::new(
@@ -1011,7 +1092,8 @@ pub mod paint {
             && hx >= plot.left
             && hx <= plot.right
         {
-            let ratio = (f64::from(hx - plot.left) / f64::from(plot.width().max(1))).clamp(0.0, 1.0);
+            let ratio =
+                (f64::from(hx - plot.left) / f64::from(plot.width().max(1))).clamp(0.0, 1.0);
             let target_ms = start_ms + (ratio * (span_ms as f64)).round() as i64;
             if let Some(sample) = hist
                 .iter()
@@ -1033,7 +1115,8 @@ pub mod paint {
 
                 // Smooth dots on active hovered sample
                 let y_of = |v: f64| {
-                    plot.bottom as f32 - ((v.clamp(0.0, 100.0) / 100.0) * f64::from(plot.height())) as f32
+                    plot.bottom as f32
+                        - ((v.clamp(0.0, 100.0) / 100.0) * f64::from(plot.height())) as f32
                 };
                 if let Some(v) = sample.cpu {
                     canvas.fill_circle(sx, y_of(v), ctx.f(3.8), ctx.theme.cpu_line, 255);
@@ -1052,8 +1135,12 @@ pub mod paint {
                 let tip = format!(
                     "{}   CPU {}   GPU {}   风扇 {}%{}",
                     sample.time.format("%H:%M:%S"),
-                    sample.cpu.map_or_else(|| "--".to_owned(), |v| format!("{v:.0}°C")),
-                    sample.gpu.map_or_else(|| "--".to_owned(), |v| format!("{v:.0}°C")),
+                    sample
+                        .cpu
+                        .map_or_else(|| "--".to_owned(), |v| format!("{v:.0}°C")),
+                    sample
+                        .gpu
+                        .map_or_else(|| "--".to_owned(), |v| format!("{v:.0}°C")),
                     sample.speed.clamp(0, 100),
                     sample
                         .actual_rpm
@@ -1072,7 +1159,10 @@ pub mod paint {
         }
 
         canvas.draw_text(
-            &format!("共 {} 条采样 · 鼠标悬停图表查看历史任意时刻详情", hist.len()),
+            &format!(
+                "共 {} 条采样 · 鼠标悬停图表查看历史任意时刻详情",
+                hist.len()
+            ),
             readout_rc,
             ctx.f(11.5),
             400,
@@ -1134,7 +1224,11 @@ pub mod paint {
             msg,
             left_rc,
             ctx.f(11.5),
-            if ctx.status_message.is_empty() { 400 } else { 500 },
+            if ctx.status_message.is_empty() {
+                400
+            } else {
+                500
+            },
             if ctx.status_message.is_empty() {
                 ctx.theme.text_muted
             } else {
@@ -1304,7 +1398,12 @@ pub mod paint {
 
         canvas.draw_text(
             label,
-            UiRect::new(sw_rc.right + ctx.s(6), rect.top, rect.right - ctx.s(6), rect.bottom),
+            UiRect::new(
+                sw_rc.right + ctx.s(6),
+                rect.top,
+                rect.right - ctx.s(6),
+                rect.bottom,
+            ),
             ctx.f(12.0),
             500,
             if checked {
@@ -1370,9 +1469,7 @@ pub mod paint {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        UiRect, clamp_dragged_point, curve_plot_rect, temp_speed_to_xy, xy_to_temp_speed,
-    };
+    use super::{UiRect, clamp_dragged_point, curve_plot_rect, temp_speed_to_xy, xy_to_temp_speed};
 
     #[test]
     fn curve_coordinate_roundtrip_and_drag_clamping() {

@@ -142,8 +142,18 @@ impl FanLayout {
         let btn_oem_w = s(112);
         let btn_auto_w = s(114);
         let btn_theme = UiRect::from_xywh(w - pad - btn_theme_w, header_y, btn_theme_w, header_h);
-        let btn_oem = UiRect::from_xywh(btn_theme.left - s(8) - btn_oem_w, header_y, btn_oem_w, header_h);
-        let btn_autostart = UiRect::from_xywh(btn_oem.left - s(8) - btn_auto_w, header_y, btn_auto_w, header_h);
+        let btn_oem = UiRect::from_xywh(
+            btn_theme.left - s(8) - btn_oem_w,
+            header_y,
+            btn_oem_w,
+            header_h,
+        );
+        let btn_autostart = UiRect::from_xywh(
+            btn_oem.left - s(8) - btn_auto_w,
+            header_y,
+            btn_auto_w,
+            header_h,
+        );
         let header_title = UiRect::from_xywh(pad, header_y, s(150), header_h);
         let header_status = UiRect::new(
             header_title.right + s(6),
@@ -195,12 +205,8 @@ impl FanLayout {
         );
 
         let manual_toggle_w = s(106);
-        let btn_manual_toggle = UiRect::from_xywh(
-            mode_track.right + s(12),
-            row1_y,
-            manual_toggle_w,
-            row_h,
-        );
+        let btn_manual_toggle =
+            UiRect::from_xywh(mode_track.right + s(12), row1_y, manual_toggle_w, row_h);
         let val_w = s(44);
         let lbl_manual_val = UiRect::from_xywh(lx + lw - val_w, row1_y, val_w, row_h);
         let slider_manual = UiRect::new(
@@ -218,8 +224,12 @@ impl FanLayout {
         let btn_add_w = s(56);
         let btn_save_w = s(56);
         let btn_preset_aux = UiRect::from_xywh(lx + lw - btn_aux_w, row2_y, btn_aux_w, row2_h);
-        let btn_preset_add =
-            UiRect::from_xywh(btn_preset_aux.left - s(6) - btn_add_w, row2_y, btn_add_w, row2_h);
+        let btn_preset_add = UiRect::from_xywh(
+            btn_preset_aux.left - s(6) - btn_add_w,
+            row2_y,
+            btn_add_w,
+            row2_h,
+        );
         let btn_preset_save = UiRect::from_xywh(
             btn_preset_add.left - s(6) - btn_save_w,
             row2_y,
@@ -316,12 +326,7 @@ impl FanLayout {
         let r_top = right_card.top + inner;
         let r_head_h = s(30);
         let range_title = UiRect::from_xywh(rx, r_top, s(112), r_head_h);
-        let range_track = UiRect::new(
-            range_title.right + s(6),
-            r_top,
-            rx + rw,
-            r_top + r_head_h,
-        );
+        let range_track = UiRect::new(range_title.right + s(6), r_top, rx + rw, r_top + r_head_h);
         let chip_pad = s(3);
         let inner_w = (range_track.width() - chip_pad * 2).max(s(160));
         let mut range_buttons = [UiRect::default(); 8];

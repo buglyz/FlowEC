@@ -53,8 +53,7 @@ pub mod surface {
                 if mem_dc.is_invalid() {
                     return None;
                 }
-                let Ok(bitmap) =
-                    CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+                let Ok(bitmap) = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
                 else {
                     let _ = DeleteDC(mem_dc);
                     return None;
@@ -380,10 +379,7 @@ pub mod surface {
                 return;
             }
             let (r, g, b) = split_rgb(colorref);
-            let min_y = points
-                .iter()
-                .map(|p| p.1)
-                .fold(baseline_y as f32, f32::min);
+            let min_y = points.iter().map(|p| p.1).fold(baseline_y as f32, f32::min);
             let span_y = ((baseline_y as f32) - min_y).max(1.0);
             let y_max = baseline_y.min(self.height);
 
