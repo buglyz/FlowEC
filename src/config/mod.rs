@@ -700,26 +700,13 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
-    pub fn exe_dir() -> PathBuf {
+    pub fn data_dir() -> PathBuf {
         if let Ok(exe) = std::env::current_exe()
             && let Some(parent) = exe.parent()
         {
             return parent.to_path_buf();
         }
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-    }
-
-    pub fn data_dir() -> PathBuf {
-        let exe_dir = Self::exe_dir();
-        if exe_dir.join("config.toml").is_file() || exe_dir.join("skins").is_dir() {
-            return exe_dir;
-        }
-        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA")
-            && !local_app_data.trim().is_empty()
-        {
-            return PathBuf::from(local_app_data).join("TrafficMonitorECC");
-        }
-        exe_dir
     }
 
     pub fn config_path() -> PathBuf {
@@ -731,30 +718,15 @@ impl AppConfig {
     }
 
     pub fn skins_dir() -> PathBuf {
-        let beside = Self::exe_dir().join("skins");
-        if beside.is_dir() {
-            beside
-        } else {
-            Self::data_dir().join("skins")
-        }
+        Self::data_dir().join("skins")
     }
 
     pub fn language_dir() -> PathBuf {
-        let beside = Self::exe_dir().join("language");
-        if beside.is_dir() {
-            beside
-        } else {
-            Self::data_dir().join("language")
-        }
+        Self::data_dir().join("language")
     }
 
     pub fn plugins_dir() -> PathBuf {
-        let beside = Self::exe_dir().join("plugins");
-        if beside.is_dir() {
-            beside
-        } else {
-            Self::data_dir().join("plugins")
-        }
+        Self::data_dir().join("plugins")
     }
 
     pub fn plugin_config_dir() -> PathBuf {

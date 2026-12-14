@@ -36,8 +36,7 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $bundle = "dist/traffic-monitor-ecc-$tag-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $bundle | Out-Null
-          Copy-Item "target/x86_64-pc-windows-msvc/release/traffic-monitor.exe" "dist/TrafficMonitor-ECC.exe"
-          Copy-Item "target/x86_64-pc-windows-msvc/release/traffic-monitor.exe" "$bundle/TrafficMonitor-ECC.exe"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/traffic-monitor.exe" "$bundle/"
           Copy-Item -Recurse "assets/skins" "$bundle/skins"
           Copy-Item -Recurse "assets/language" "$bundle/language"
           Copy-Item -Recurse "assets/pawnio" "$bundle/pawnio"
@@ -49,5 +48,5 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            dist/TrafficMonitor-ECC.exe
             dist/traffic-monitor-ecc-*-windows-x86_64.zip
+            target/x86_64-pc-windows-msvc/release/traffic-monitor.exe

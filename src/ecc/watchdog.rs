@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use chrono::Local;
 
 use super::controller::SharedEccState;
-use super::pawnio::PawnIoDevice;
+use super::pawnio::{PawnIoDevice, discover_module_path};
 
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 pub const DEFAULT_WATCHDOG_TIMEOUT_SECS: u64 = 30;
@@ -73,7 +73,9 @@ fn run_watchdog_loop(heartbeat_path: &Path, timeout: Duration) {
                     "ECC 看门狗：心跳已过期 {}s，强制释放 EC 风扇上限 0xFF/0xFF",
                     age.as_secs()
                 );
-                if let Ok((dev, _)) = PawnIoDevice::open_default() {
+                if let Some(mod_path) = discover_module_path()
+                    && let Ok(dev) = PawnIoDevice::open(&mod_path)
+                {
                     let _ = dev.release_fans();
                 }
                 let _ = fs::remove_file(heartbeat_path);

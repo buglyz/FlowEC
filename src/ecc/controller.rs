@@ -13,7 +13,7 @@ use super::logic::{
     panic_release_reached, target_control_step,
 };
 use super::nl5;
-use super::pawnio::PawnIoDevice;
+use super::pawnio::{PawnIoDevice, discover_module_path};
 use super::types::{
     CONTROL_MODE_TARGET, HEARTBEAT_INTERVAL_SECS, HISTORY_MAX_SAMPLES, HYSTERESIS_TEMP,
     HistorySample, LatestSnapshot, NO_TEMP_FAILSAFE_CYCLES, SAFETY_RELEASE_VALUE,
@@ -282,9 +282,13 @@ impl Drop for FanControllerHandle {
 }
 
 fn try_open_pawnio(shared: &SharedEccState) -> Option<PawnIoDevice> {
-    match PawnIoDevice::open_default() {
-        Ok((dev, source)) => {
-            tracing::info!("PawnIO EC 已就绪: {source}");
+    let Some(path) = discover_module_path() else {
+        shared.set_hardware_status(false, Some("缺少 pawnio/LpcACPIEC.bin".to_owned()));
+        return None;
+    };
+    match PawnIoDevice::open(&path) {
+        Ok(dev) => {
+            tracing::info!("PawnIO EC 已就绪: {}", path.display());
             shared.set_hardware_status(true, None);
             if let Some(status) = nl5::fan_control_status()
                 && status != 0
