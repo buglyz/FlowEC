@@ -441,7 +441,14 @@ pub mod paint {
         // Horizontal grid (0%..100% step 20%)
         for pct in (0..=100).step_by(20) {
             let (_, y) = temp_speed_to_xy(plot, 30.0, f64::from(pct));
-            draw_line(ctx.dc, plot.left, y, plot.right, y, ctx.theme.grid_line, 1, false);
+            draw_line(
+                ctx.dc,
+                (plot.left, y),
+                (plot.right, y),
+                ctx.theme.grid_line,
+                1,
+                false,
+            );
             draw_text(
                 ctx.dc,
                 ctx.fonts.small,
@@ -460,7 +467,14 @@ pub mod paint {
         // Vertical grid (30°C..100°C step 10°C)
         for deg in (30..=100).step_by(10) {
             let (x, _) = temp_speed_to_xy(plot, f64::from(deg), 0.0);
-            draw_line(ctx.dc, x, plot.top, x, plot.bottom, ctx.theme.grid_line, 1, false);
+            draw_line(
+                ctx.dc,
+                (x, plot.top),
+                (x, plot.bottom),
+                ctx.theme.grid_line,
+                1,
+                false,
+            );
             draw_text(
                 ctx.dc,
                 ctx.fonts.small,
@@ -545,7 +559,14 @@ pub mod paint {
         // Current temperature vertical marker
         if let Some(cur_t) = ctx.state.latest.target_temp {
             let (cx, _) = temp_speed_to_xy(plot, cur_t, 50.0);
-            draw_line(ctx.dc, cx, plot.top, cx, plot.bottom, ctx.theme.target_line, 1, true);
+            draw_line(
+                ctx.dc,
+                (cx, plot.top),
+                (cx, plot.bottom),
+                ctx.theme.target_line,
+                1,
+                true,
+            );
             let label = format!("当前 {cur_t:.0}°C");
             let lx = (cx + s(4)).min(plot.right - s(64));
             draw_text(
@@ -689,7 +710,14 @@ pub mod paint {
         ];
         for (name, col, dashed) in items {
             let mid_y = leg_y + leg_h / 2;
-            draw_line(ctx.dc, lx, mid_y, lx + s(14), mid_y, col, s(2).max(2), dashed);
+            draw_line(
+                ctx.dc,
+                (lx, mid_y),
+                (lx + s(14), mid_y),
+                col,
+                s(2).max(2),
+                dashed,
+            );
             lx += s(18);
             let txt_w = s(56);
             draw_text(
@@ -731,7 +759,14 @@ pub mod paint {
         // Horizontal grid 0..100 step 20
         for val in (0..=100).step_by(20) {
             let y = plot.bottom - (plot.height() * val) / 100;
-            draw_line(ctx.dc, plot.left, y, plot.right, y, ctx.theme.grid_line, 1, false);
+            draw_line(
+                ctx.dc,
+                (plot.left, y),
+                (plot.right, y),
+                ctx.theme.grid_line,
+                1,
+                false,
+            );
             draw_text(
                 ctx.dc,
                 ctx.fonts.small,
@@ -756,7 +791,14 @@ pub mod paint {
         for i in 0..=4 {
             let ratio = f64::from(i) / 4.0;
             let x = plot.left + (ratio * f64::from(plot.width())).round() as i32;
-            draw_line(ctx.dc, x, plot.top, x, plot.bottom, ctx.theme.grid_line, 1, false);
+            draw_line(
+                ctx.dc,
+                (x, plot.top),
+                (x, plot.bottom),
+                ctx.theme.grid_line,
+                1,
+                false,
+            );
             let ts = start_ms + (ratio * (span_ms as f64)).round() as i64;
             let label = chrono::DateTime::from_timestamp_millis(ts)
                 .map(|dt| dt.with_timezone(&Local).format("%H:%M:%S").to_string())
@@ -825,7 +867,14 @@ pub mod paint {
                     / (span_ms as f64))
                     .clamp(0.0, 1.0);
                 let sx = plot.left + (sx_ratio * f64::from(plot.width())).round() as i32;
-                draw_line(ctx.dc, sx, plot.top, sx, plot.bottom, ctx.theme.text_muted, 1, true);
+                draw_line(
+                    ctx.dc,
+                    (sx, plot.top),
+                    (sx, plot.bottom),
+                    ctx.theme.text_muted,
+                    1,
+                    true,
+                );
 
                 let tip = format!(
                     "{}  CPU {}  GPU {}  风扇 {}%{}",

@@ -178,7 +178,14 @@ pub mod gdi {
         }
     }
 
-    pub fn draw_line(dc: HDC, x1: i32, y1: i32, x2: i32, y2: i32, color: u32, width: i32, dashed: bool) {
+    pub fn draw_line(
+        dc: HDC,
+        from: (i32, i32),
+        to: (i32, i32),
+        color: u32,
+        width: i32,
+        dashed: bool,
+    ) {
         use windows::Win32::Graphics::Gdi::{LineTo, MoveToEx};
         let style = if dashed { PS_DASH } else { PS_SOLID };
         // SAFETY: Drawing line with temporary pen on valid DC.
@@ -186,8 +193,8 @@ pub mod gdi {
             let pen = CreatePen(style, width.max(1), COLORREF(color));
             let old = SelectObject(dc, pen);
             SetBkMode(dc, TRANSPARENT);
-            let _ = MoveToEx(dc, x1, y1, None);
-            let _ = LineTo(dc, x2, y2);
+            let _ = MoveToEx(dc, from.0, from.1, None);
+            let _ = LineTo(dc, to.0, to.1);
             SelectObject(dc, old);
             let _ = DeleteObject(pen);
         }
