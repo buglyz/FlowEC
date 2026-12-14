@@ -323,23 +323,6 @@ mod win {
         })
     }
 
-    #[cfg(test)]
-    mod layout_tests {
-        use super::fan_layout_scale;
-
-        #[test]
-        fn scales_down_with_a_smaller_window_and_keeps_readable_floor() {
-            assert_eq!(fan_layout_scale(400, 320), 0.8);
-            assert_eq!(fan_layout_scale(400, 100), 0.75);
-        }
-
-        #[test]
-        fn scales_up_and_caps_extreme_window_sizes() {
-            assert_eq!(fan_layout_scale(400, 500), 1.25);
-            assert_eq!(fan_layout_scale(400, 1000), 1.6);
-        }
-    }
-
     fn resize_fan_layout(hwnd: HWND, scroll_y: &mut i32) -> Option<i32> {
         let mut client_rect = RECT::default();
         // SAFETY: Reading current fan page client width for responsive scaling.
@@ -1564,6 +1547,23 @@ mod win {
             }
             // SAFETY: Default window procedure for modal prompt.
             _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    #[cfg(test)]
+    mod layout_tests {
+        use super::fan_layout_scale;
+
+        #[test]
+        fn scales_down_with_a_smaller_window_and_keeps_readable_floor() {
+            assert_eq!(fan_layout_scale(400, 320), 0.8);
+            assert_eq!(fan_layout_scale(400, 100), 0.75);
+        }
+
+        #[test]
+        fn scales_up_and_caps_extreme_window_sizes() {
+            assert_eq!(fan_layout_scale(400, 500), 1.25);
+            assert_eq!(fan_layout_scale(400, 1000), 1.6);
         }
     }
 }

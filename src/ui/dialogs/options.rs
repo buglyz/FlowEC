@@ -457,37 +457,6 @@ mod win {
         };
     }
 
-    #[cfg(test)]
-    mod layout_tests {
-        use super::{OPTIONS_BASE_PAGE_WIDTH, minimum_options_client_size, options_button_width};
-
-        #[test]
-        fn button_row_stays_inside_a_narrow_client_area() {
-            let client_width = 200;
-            let margin = 10;
-            let gap = 8;
-            let button_width = options_button_width(client_width, 96);
-            let first_button_x = client_width - margin - button_width * 3 - gap * 2;
-
-            assert_eq!(button_width, 54);
-            assert!(first_button_x >= margin);
-        }
-
-        #[test]
-        fn minimum_width_fits_the_preferred_button_row() {
-            let (width, _) = minimum_options_client_size(96);
-            assert!(width >= 10 * 2 + 76 * 3 + 8 * 2);
-        }
-
-        #[test]
-        fn minimum_width_keeps_the_fan_page_above_its_scale_floor() {
-            OPTIONS_BASE_PAGE_WIDTH.with(|page_width| *page_width.borrow_mut() = 400);
-            let (width, _) = minimum_options_client_size(96);
-
-            assert!(width >= 400 * 3 / 4 + 10 * 2 + 28);
-        }
-    }
-
     fn switch_visible_page(active: usize) {
         with_draft(|d| {
             for (i, &p) in d.pages.iter().enumerate() {
@@ -1071,6 +1040,37 @@ mod win {
             ],
         );
         reposition_text_based_controls(hwnd, &[(COL_L4, IDC_PLUGIN_MANAGE_BUTTON, 32)]);
+    }
+
+    #[cfg(test)]
+    mod layout_tests {
+        use super::{OPTIONS_BASE_PAGE_WIDTH, minimum_options_client_size, options_button_width};
+
+        #[test]
+        fn button_row_stays_inside_a_narrow_client_area() {
+            let client_width = 200;
+            let margin = 10;
+            let gap = 8;
+            let button_width = options_button_width(client_width, 96);
+            let first_button_x = client_width - margin - button_width * 3 - gap * 2;
+
+            assert_eq!(button_width, 54);
+            assert!(first_button_x >= margin);
+        }
+
+        #[test]
+        fn minimum_width_fits_the_preferred_button_row() {
+            let (width, _) = minimum_options_client_size(96);
+            assert!(width >= 10 * 2 + 76 * 3 + 8 * 2);
+        }
+
+        #[test]
+        fn minimum_width_keeps_the_fan_page_above_its_scale_floor() {
+            OPTIONS_BASE_PAGE_WIDTH.with(|page_width| *page_width.borrow_mut() = 400);
+            let (width, _) = minimum_options_client_size(96);
+
+            assert!(width >= 400 * 3 / 4 + 10 * 2 + 28);
+        }
     }
 }
 

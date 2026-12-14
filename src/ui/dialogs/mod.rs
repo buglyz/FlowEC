@@ -337,29 +337,6 @@ pub mod helpers {
         }
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::wheel_delta_to_scroll;
-
-        #[test]
-        fn accumulates_partial_wheel_deltas() {
-            let mut remainder = 0;
-            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), 0);
-            assert_eq!(remainder, 60);
-            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), -48);
-            assert_eq!(remainder, 0);
-        }
-
-        #[test]
-        fn scrolls_multiple_notches_and_handles_reverse_direction() {
-            let mut remainder = 0;
-            assert_eq!(wheel_delta_to_scroll(-240, &mut remainder), 96);
-            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), 0);
-            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), -48);
-            assert_eq!(remainder, 0);
-        }
-    }
-
     /// Make a static color-swatch control clickable (`SS_NOTIFY = 0x0100`).
     pub fn make_static_clickable(dlg: HWND, id: u16) {
         use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongW, SetWindowLongW};
@@ -554,6 +531,29 @@ pub mod helpers {
                     SWP_NOZORDER | SWP_NOACTIVATE,
                 )
             };
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::wheel_delta_to_scroll;
+
+        #[test]
+        fn accumulates_partial_wheel_deltas() {
+            let mut remainder = 0;
+            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), 0);
+            assert_eq!(remainder, 60);
+            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), -48);
+            assert_eq!(remainder, 0);
+        }
+
+        #[test]
+        fn scrolls_multiple_notches_and_handles_reverse_direction() {
+            let mut remainder = 0;
+            assert_eq!(wheel_delta_to_scroll(-240, &mut remainder), 96);
+            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), 0);
+            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), -48);
+            assert_eq!(remainder, 0);
         }
     }
 }
