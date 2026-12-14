@@ -141,6 +141,7 @@ pub enum DoubleClickAction {
     SpecificApp,
     ChangeSkin,
     None,
+    FanControl,
 }
 
 impl DoubleClickAction {
@@ -154,6 +155,7 @@ impl DoubleClickAction {
             Self::SpecificApp => 5,
             Self::ChangeSkin => 6,
             Self::None => 7,
+            Self::FanControl => 8,
         }
     }
 
@@ -166,6 +168,7 @@ impl DoubleClickAction {
             4 => Self::TaskManager,
             5 => Self::SpecificApp,
             6 => Self::ChangeSkin,
+            8 => Self::FanControl,
             _ => Self::None,
         }
     }

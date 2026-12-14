@@ -1,5 +1,6 @@
 pub mod d2d_text;
 pub mod dialogs;
+pub mod fan_wnd;
 pub mod floating_wnd;
 pub mod render;
 pub mod taskbar_layout;
@@ -49,6 +50,7 @@ mod app {
         show_options_dialog, show_plugin_manager_dialog, show_set_item_order_dialog,
         show_skin_dialog,
     };
+    use crate::ui::fan_wnd::{FanControlWindow, WM_FAN_WND_CHANGED};
     use crate::ui::floating_wnd::{
         FloatingWindow, WM_FLOATING_DBLCLK, WM_FLOATING_MOVED, WM_FLOATING_PLUGIN_CLICK,
         WM_FLOATING_RCLICK,
@@ -58,7 +60,7 @@ mod app {
     };
     use crate::ui::tray::{
         CMD_ADAPTER_BASE, CMD_ADAPTER_MAX, CMD_ECC_MANUAL_BASE, CMD_ECC_MANUAL_MAX,
-        CMD_ECC_MODE_CURVE, CMD_ECC_MODE_TARGET, CMD_ECC_OPEN_WEB, CMD_ECC_PRESET_BASE,
+        CMD_ECC_MODE_CURVE, CMD_ECC_MODE_TARGET, CMD_ECC_OPEN_PANEL, CMD_ECC_PRESET_BASE,
         CMD_ECC_PRESET_MAX, CMD_ECC_RELEASE_OEM, CMD_PLUGIN_CMD_BASE, CMD_PLUGIN_CMD_MAX,
         CMD_PLUGIN_CTX_DETAIL, CMD_PLUGIN_CTX_OPTIONS, ECC_MANUAL_STEPS, TrayIcon,
         WM_TRAY_CALLBACK, show_main_context_menu, show_taskbar_context_menu,
@@ -231,6 +233,7 @@ mod app {
             let _ = DestroyWindow(hwnd);
         }
 
+        FanControlWindow::close_if_open();
         APP.with(|cell| {
             if let Some(mut app) = cell.borrow_mut().take() {
                 app.ecc.shutdown();
@@ -340,6 +343,7 @@ mod app {
             }
 
             self.check_notifications(&snap);
+            FanControlWindow::refresh_if_open();
         }
 
         fn check_theme_change(&mut self) {
@@ -509,14 +513,17 @@ mod app {
                 DoubleClickAction::TaskManager => open_task_manager(),
                 DoubleClickAction::SpecificApp => open_url_or_file(exe),
                 DoubleClickAction::ChangeSkin => self.handle_command(u32::from(ID_CHANGE_SKIN)),
+                DoubleClickAction::FanControl => {
+                    FanControlWindow::open_or_focus(self.hwnd, self.ecc.client());
+                }
                 DoubleClickAction::None => {}
             }
         }
 
         fn handle_command(&mut self, cmd: u32) {
             // Embedded ECC fan control commands
-            if cmd == CMD_ECC_OPEN_WEB {
-                self.ecc.open_dashboard();
+            if cmd == CMD_ECC_OPEN_PANEL {
+                FanControlWindow::open_or_focus(self.hwnd, self.ecc.client());
                 return;
             }
             if cmd == CMD_ECC_MODE_CURVE {
@@ -972,6 +979,16 @@ mod app {
                     });
                 }
                 LRESULT(handled)
+            }
+            WM_FAN_WND_CHANGED => {
+                let _ = APP.try_with(|cell| {
+                    if let Ok(mut g) = cell.try_borrow_mut()
+                        && let Some(app) = g.as_mut()
+                    {
+                        app.tick_and_render();
+                    }
+                });
+                LRESULT(0)
             }
             WM_COMMAND => {
                 let cmd = (wparam.0 & 0xFFFF) as u32;

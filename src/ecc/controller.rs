@@ -16,7 +16,7 @@ use super::nl5;
 use super::pawnio::{PawnIoDevice, discover_module_path};
 use super::types::{
     CONTROL_MODE_TARGET, HEARTBEAT_INTERVAL_SECS, HISTORY_MAX_SAMPLES, HYSTERESIS_TEMP,
-    HistorySample, LatestSnapshot, NO_TEMP_FAILSAFE_CYCLES, RuntimePathsInfo, SAFETY_RELEASE_VALUE,
+    HistorySample, LatestSnapshot, NO_TEMP_FAILSAFE_CYCLES, SAFETY_RELEASE_VALUE,
     SAMPLES_PER_CYCLE,
 };
 
@@ -26,7 +26,6 @@ const EXPECTED_CYCLE_JITTER: Duration = Duration::from_millis(1300);
 
 pub struct SharedEccState {
     config_path: PathBuf,
-    runtime_paths: RuntimePathsInfo,
     cfg: RwLock<EccConfig>,
     latest: RwLock<LatestSnapshot>,
     rpms: RwLock<(Option<u16>, Option<u16>)>,
@@ -44,10 +43,9 @@ pub struct SharedEccState {
 }
 
 impl SharedEccState {
-    pub fn new(cfg: EccConfig, config_path: PathBuf, runtime_paths: RuntimePathsInfo) -> Arc<Self> {
+    pub fn new(cfg: EccConfig, config_path: PathBuf) -> Arc<Self> {
         Arc::new(Self {
             config_path,
-            runtime_paths,
             cfg: RwLock::new(cfg),
             latest: RwLock::new(LatestSnapshot::default()),
             rpms: RwLock::new((None, None)),
@@ -65,8 +63,8 @@ impl SharedEccState {
         })
     }
 
-    pub fn runtime_paths(&self) -> RuntimePathsInfo {
-        self.runtime_paths.clone()
+    pub fn config_version(&self) -> u64 {
+        self.version.load(Ordering::Relaxed)
     }
 
     pub fn config_snapshot(&self) -> EccConfig {

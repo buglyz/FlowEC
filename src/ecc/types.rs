@@ -188,14 +188,6 @@ pub struct HistorySample {
     pub actual_rpm: Option<u16>,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct RuntimePathsInfo {
-    pub state_dir: String,
-    pub config_file: String,
-    pub pawnio_module: String,
-    pub startup_target: String,
-}
-
 /// Compact snapshot exposed to TrafficMonitor taskbar/floating/tray UI.
 #[derive(Debug, Clone, Default)]
 pub struct FanUiSnapshot {
@@ -213,8 +205,21 @@ pub struct FanUiSnapshot {
     pub oem_released: bool,
     pub hardware_ready: bool,
     pub hardware_error: Option<String>,
-    pub dashboard_url: String,
     pub presets: Vec<(String, String)>,
+}
+
+/// Complete state snapshot used by the native Win32 Fan Control window.
+#[derive(Debug, Clone)]
+pub struct FanPanelState {
+    pub config: super::config::EccConfig,
+    pub latest: LatestSnapshot,
+    pub cpu_rpm: Option<u16>,
+    pub gpu_rpm: Option<u16>,
+    pub history: Vec<HistorySample>,
+    pub oem_released: bool,
+    pub hardware_ready: bool,
+    pub hardware_error: Option<String>,
+    pub config_version: u64,
 }
 
 /// Deserialize curve points accepting either numeric or string JSON values (matches Go `Point`).

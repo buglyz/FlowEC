@@ -396,6 +396,7 @@ mod win {
         let d5 = "打开指定应用程序".to_owned();
         let d6 = load_text("IDS_CHANGE_SKIN");
         let d7 = load_text("IDS_NONE");
+        let d8 = "打开风扇控制面板";
         combo_reset_and_fill(
             hwnd,
             IDC_DOUBLE_CLICK_COMBO,
@@ -408,6 +409,7 @@ mod win {
                 d5.as_str(),
                 d6.as_str(),
                 d7.as_str(),
+                d8,
             ],
             p.double_click_action.to_combo_index(),
         );

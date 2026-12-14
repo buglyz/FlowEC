@@ -51,7 +51,7 @@ mod win {
     pub const CMD_PLUGIN_CTX_DETAIL: u32 = 42302;
 
     /// Dynamic command IDs for embedded ECC fan control submenu.
-    pub const CMD_ECC_OPEN_WEB: u32 = 43000;
+    pub const CMD_ECC_OPEN_PANEL: u32 = 43000;
     pub const CMD_ECC_MODE_CURVE: u32 = 43001;
     pub const CMD_ECC_MODE_TARGET: u32 = 43002;
     pub const CMD_ECC_RELEASE_OEM: u32 = 43003;
@@ -491,17 +491,12 @@ mod win {
                 PCWSTR(status_line.as_ptr()),
             );
 
-            let web_label = to_wide("打开风扇 Web 控制台...");
-            let web_flags = if fan.dashboard_url.is_empty() {
-                MF_STRING | MF_GRAYED | MF_DISABLED
-            } else {
-                MF_STRING
-            };
+            let panel_label = to_wide("打开风扇控制面板...");
             let _ = AppendMenuW(
                 sub,
-                web_flags,
-                CMD_ECC_OPEN_WEB as usize,
-                PCWSTR(web_label.as_ptr()),
+                MF_STRING,
+                CMD_ECC_OPEN_PANEL as usize,
+                PCWSTR(panel_label.as_ptr()),
             );
             let _ = AppendMenuW(sub, MF_SEPARATOR, 0, PCWSTR::null());
 
@@ -680,7 +675,7 @@ mod win {
 #[cfg(windows)]
 pub use win::{
     CMD_ADAPTER_BASE, CMD_ADAPTER_MAX, CMD_ECC_MANUAL_BASE, CMD_ECC_MANUAL_MAX, CMD_ECC_MODE_CURVE,
-    CMD_ECC_MODE_TARGET, CMD_ECC_OPEN_WEB, CMD_ECC_PRESET_BASE, CMD_ECC_PRESET_MAX,
+    CMD_ECC_MODE_TARGET, CMD_ECC_OPEN_PANEL, CMD_ECC_PRESET_BASE, CMD_ECC_PRESET_MAX,
     CMD_ECC_RELEASE_OEM, CMD_PLUGIN_CMD_BASE, CMD_PLUGIN_CMD_MAX, CMD_PLUGIN_CTX_DETAIL,
     CMD_PLUGIN_CTX_OPTIONS, ECC_MANUAL_STEPS, TrayIcon, WM_TRAY_CALLBACK, show_main_context_menu,
     show_taskbar_context_menu,
