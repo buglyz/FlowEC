@@ -43,10 +43,40 @@ jobs:
           Copy-Item "README.md" "$bundle/"
           Compress-Archive -Path "$bundle/*" -DestinationPath "dist/traffic-monitor-ecc-$tag-windows-x86_64.zip" -Force
 
+      - name: Build Windows installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag.TrimStart('v')
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $innoDir = Split-Path -Parent $iscc
+          $zhIsl = Join-Path $innoDir "Languages\ChineseSimplified.isl"
+          if (-not (Test-Path $zhIsl)) {
+            try {
+              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile $zhIsl -TimeoutSec 20
+            } catch {
+              Write-Warning "ChineseSimplified.isl download skipped: $_"
+            }
+          }
+          $isccArgs = @(
+            "/DMyAppVersion=$ver",
+            "/DSourceDir=..\dist\traffic-monitor-ecc-$tag-windows-x86_64",
+            "/DOutputDir=..\dist",
+            "/DOutputBaseFilename=TrafficMonitor-ECC-$tag-Setup-x64"
+          )
+          if (Test-Path $zhIsl) { $isccArgs += "/DUseZhCn=1" }
+          $isccArgs += "installer\TrafficMonitorECC.iss"
+          & $iscc @isccArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
+            dist/TrafficMonitor-ECC-*-Setup-x64.exe
             dist/traffic-monitor-ecc-*-windows-x86_64.zip
             target/x86_64-pc-windows-msvc/release/traffic-monitor.exe

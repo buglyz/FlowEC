@@ -77,11 +77,40 @@ jobs:
           Copy-Item "README.md" "$dist/"
           Compress-Archive -Path "$dist/*" -DestinationPath "dist/traffic-monitor-ecc-windows-x86_64.zip" -Force
 
+      - name: Build Windows installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $innoDir = Split-Path -Parent $iscc
+          $zhIsl = Join-Path $innoDir "Languages\ChineseSimplified.isl"
+          if (-not (Test-Path $zhIsl)) {
+            try {
+              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile $zhIsl -TimeoutSec 20
+            } catch {
+              Write-Warning "ChineseSimplified.isl download skipped: $_"
+            }
+          }
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $isccArgs = @(
+            "/DMyAppVersion=$ver",
+            "/DSourceDir=..\dist\traffic-monitor-ecc-windows-x86_64",
+            "/DOutputDir=..\dist",
+            "/DOutputBaseFilename=TrafficMonitor-ECC-Setup-x64"
+          )
+          if (Test-Path $zhIsl) { $isccArgs += "/DUseZhCn=1" }
+          $isccArgs += "installer\TrafficMonitorECC.iss"
+          & $iscc @isccArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: traffic-monitor-ecc-windows-x86_64
           path: |
-            target/x86_64-pc-windows-msvc/release/traffic-monitor.exe
+            dist/TrafficMonitor-ECC-Setup-x64.exe
             dist/traffic-monitor-ecc-windows-x86_64.zip
+            target/x86_64-pc-windows-msvc/release/traffic-monitor.exe
           retention-days: 14
