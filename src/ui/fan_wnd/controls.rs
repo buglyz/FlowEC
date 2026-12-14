@@ -8,8 +8,8 @@ pub mod win {
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::HFONT;
     use windows::Win32::UI::Controls::{
-        ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, TBM_GETPOS, TBM_SETPOS,
-        TBM_SETRANGE, TBS_AUTOTICKS, TBS_HORZ,
+        ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, TBM_SETPOS, TBM_SETRANGE,
+        TBS_AUTOTICKS, TBS_HORZ,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -54,6 +54,7 @@ pub mod win {
 
     pub const IDC_STATIC_LABEL: u16 = 6090;
 
+    const TBM_GETPOS: u32 = 0x0400; // WM_USER
     const SS_LEFT_U: u32 = 0x0000_0000;
     const SS_RIGHT_U: u32 = 0x0000_0002;
     const SS_CENTERIMAGE_U: u32 = 0x0000_0200;
