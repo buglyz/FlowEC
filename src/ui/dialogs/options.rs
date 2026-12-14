@@ -23,6 +23,7 @@ mod win {
         AppConfig, DoubleClickAction, HI_CPU, HI_GPU, HI_HDD, HI_MBD, MemoryDisplayMode,
         SpeedUnitSelect,
     };
+    use crate::ecc::EccClient;
     use crate::i18n::{available_languages, load_text, translate_dialog};
     use crate::resource::{
         IDC_ALOW_OUT_OF_BORDER_CHECK, IDC_ALWAYS_ON_TOP_CHECK, IDC_APPLY_BUTTON,
@@ -51,10 +52,11 @@ mod win {
         IDC_TODAY_TRAFFIC_TIP_CHECK, IDC_TODAY_TRAFFIC_TIP_COMBO, IDC_TODAY_TRAFFIC_TIP_EDIT,
         IDC_TXT_COLOR_LABEL_STATIC, IDC_UNIT_BIT_RADIO, IDC_UNIT_BYTE_RADIO, IDC_UNIT_COMBO,
         IDC_UPDATE_SORUCE_STATIC, IDC_USE_CPU_TIME_RADIO, IDC_USE_PDH_RADIO, IDCANCEL,
-        IDD_GENERAL_SETTINGS_DIALOG, IDD_MAIN_WND_SETTINGS_DIALOG, IDD_OPTIONS_DIALOG,
-        IDD_TASKBAR_SETTINGS_DIALOG, IDOK,
+        IDD_FAN_SETTINGS_DIALOG, IDD_GENERAL_SETTINGS_DIALOG, IDD_MAIN_WND_SETTINGS_DIALOG,
+        IDD_OPTIONS_DIALOG, IDD_TASKBAR_SETTINGS_DIALOG, IDOK,
     };
     use crate::skin::SkinFile;
+    use crate::ui::dialogs::fan_settings;
     use crate::ui::dialogs::helpers::{
         COL_C0, COL_L1, COL_L2, COL_L3, COL_L4, COL_R1, COL_R2, COL_R3, combo_get_sel,
         combo_reset_and_fill, get_check, get_dlg_i32, get_dlg_text, handle_mousewheel_scroll,
@@ -73,12 +75,13 @@ mod win {
 
     pub struct OptionsDraft {
         pub cfg: AppConfig,
+        pub ecc_client: EccClient,
         pub initial_tab: usize,
         pub skin: SkinFile,
         pub plugin_items: Vec<(String, String)>,
         pub adapter_names: Vec<String>,
         pub applied: bool,
-        pub pages: [HWND; 3],
+        pub pages: [HWND; 4],
     }
 
     thread_local! {
@@ -95,10 +98,12 @@ mod win {
         DRAFT.with(|cell| cell.borrow_mut().as_mut().map(f))
     }
 
-    /// Show upstream `COptionsDlg` (`IDD_OPTIONS_DIALOG`) at `initial_tab` (0=Main, 1=Taskbar, 2=General).
+    /// Show upstream `COptionsDlg` (`IDD_OPTIONS_DIALOG`) at `initial_tab`
+    /// (0=Main, 1=Taskbar, 2=General, 3=Fan Control).
     pub fn show_options_dialog(
         owner: HWND,
         cfg: &mut AppConfig,
+        ecc_client: EccClient,
         skin: &SkinFile,
         plugin_items: &[(String, String)],
         adapter_names: &[String],
@@ -107,12 +112,13 @@ mod win {
         DRAFT.with(|cell| {
             *cell.borrow_mut() = Some(OptionsDraft {
                 cfg: cfg.clone(),
-                initial_tab: initial_tab.min(2),
+                ecc_client,
+                initial_tab: initial_tab.min(3),
                 skin: skin.clone(),
                 plugin_items: plugin_items.to_vec(),
                 adapter_names: adapter_names.to_vec(),
                 applied: false,
-                pages: [HWND::default(); 3],
+                pages: [HWND::default(); 4],
             });
         });
 
@@ -153,6 +159,7 @@ mod win {
                         load_text("IDS_MAIN_WINDOW_SETTINGS"),
                         load_text("IDS_TASKBAR_WINDOW_SETTINGS"),
                         load_text("IDS_GENERAL_SETTINGS"),
+                        "风扇控制".to_owned(),
                     ];
                     for (i, t) in titles.iter().enumerate() {
                         let mut w = to_wide(t);
@@ -172,7 +179,7 @@ mod win {
                         };
                     }
 
-                    // Create the 3 child RC dialogs inside `IDC_TAB1`
+                    // Create the 4 child RC dialogs inside `IDC_TAB1`
                     let hinst = current_module();
                     let p0 = unsafe {
                         CreateDialogParamW(
@@ -204,9 +211,19 @@ mod win {
                         )
                     }
                     .unwrap_or_default();
+                    let p3 = unsafe {
+                        CreateDialogParamW(
+                            hinst,
+                            PCWSTR(usize::from(IDD_FAN_SETTINGS_DIALOG) as *const u16),
+                            hwnd,
+                            Some(fan_settings::fan_tab_proc),
+                            LPARAM(0),
+                        )
+                    }
+                    .unwrap_or_default();
 
-                    // Enable vertical scrollbar on tall tabs (Taskbar & General)
-                    for p in [p1, p2] {
+                    // Enable vertical scrollbar on tall tabs (Taskbar, General & Fan Control)
+                    for p in [p1, p2, p3] {
                         if !p.0.is_null() {
                             // SAFETY: Adding WS_VSCROLL to child tab dialog.
                             unsafe {
@@ -238,7 +255,7 @@ mod win {
                             right: pt.x + (cr.right - cr.left),
                             bottom: pt.y + (cr.bottom - cr.top),
                         };
-                        for p in [p0, p1, p2] {
+                        for p in [p0, p1, p2, p3] {
                             if !p.0.is_null() {
                                 let _ = MoveWindow(
                                     p,
@@ -253,7 +270,7 @@ mod win {
                     }
 
                     let init_tab = with_draft_mut(|d| {
-                        d.pages = [p0, p1, p2];
+                        d.pages = [p0, p1, p2, p3];
                         d.initial_tab
                     })
                     .unwrap_or(0);
@@ -324,6 +341,9 @@ mod win {
             }
             if !pages[2].0.is_null() {
                 save_general_tab(pages[2], &mut d.cfg);
+            }
+            if !pages[3].0.is_null() {
+                fan_settings::save_fan_tab(pages[3]);
             }
         });
     }
@@ -396,7 +416,7 @@ mod win {
         let d5 = "打开指定应用程序".to_owned();
         let d6 = load_text("IDS_CHANGE_SKIN");
         let d7 = load_text("IDS_NONE");
-        let d8 = "打开风扇控制面板";
+        let d8 = "打开风扇控制设置";
         combo_reset_and_fill(
             hwnd,
             IDC_DOUBLE_CLICK_COMBO,

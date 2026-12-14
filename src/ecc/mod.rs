@@ -63,7 +63,6 @@ impl EccClient {
             oem_released: self.shared.is_oem_released(),
             hardware_ready: self.shared.is_hardware_ready(),
             hardware_error: self.shared.hardware_error(),
-            config_version: self.shared.config_version(),
         }
     }
 
@@ -178,14 +177,6 @@ impl EccClient {
             cfg.target_temp = temp;
             cfg.target_hysteresis = hysteresis;
             cfg.target_kp = kp;
-            Ok(())
-        })
-    }
-
-    pub fn update_theme(&self, theme: &str) -> Result<EccConfig, String> {
-        let mode = if theme == "dark" { "dark" } else { "light" };
-        self.shared.update_config(|cfg| {
-            cfg.theme = mode.to_owned();
             Ok(())
         })
     }

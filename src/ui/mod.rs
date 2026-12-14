@@ -1,6 +1,5 @@
 pub mod d2d_text;
 pub mod dialogs;
-pub mod fan_wnd;
 pub mod floating_wnd;
 pub mod render;
 pub mod taskbar_layout;
@@ -15,8 +14,8 @@ mod app {
 
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Controls::{
-        ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX,
-        InitCommonControlsEx,
+        ICC_BAR_CLASSES, ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES,
+        INITCOMMONCONTROLSEX, InitCommonControlsEx,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
@@ -50,7 +49,6 @@ mod app {
         show_options_dialog, show_plugin_manager_dialog, show_set_item_order_dialog,
         show_skin_dialog,
     };
-    use crate::ui::fan_wnd::{FanControlWindow, WM_FAN_WND_CHANGED};
     use crate::ui::floating_wnd::{
         FloatingWindow, WM_FLOATING_DBLCLK, WM_FLOATING_MOVED, WM_FLOATING_PLUGIN_CLICK,
         WM_FLOATING_RCLICK,
@@ -233,7 +231,6 @@ mod app {
             let _ = DestroyWindow(hwnd);
         }
 
-        FanControlWindow::close_if_open();
         APP.with(|cell| {
             if let Some(mut app) = cell.borrow_mut().take() {
                 app.ecc.shutdown();
@@ -247,7 +244,7 @@ mod app {
     fn init_common_controls() {
         let icc = INITCOMMONCONTROLSEX {
             dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
-            dwICC: ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES | ICC_STANDARD_CLASSES,
+            dwICC: ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES | ICC_STANDARD_CLASSES,
         };
         // SAFETY: Initializing Win32 Common Controls v6.
         unsafe {
@@ -343,7 +340,6 @@ mod app {
             }
 
             self.check_notifications(&snap);
-            FanControlWindow::refresh_if_open();
         }
 
         fn check_theme_change(&mut self) {
@@ -513,17 +509,46 @@ mod app {
                 DoubleClickAction::TaskManager => open_task_manager(),
                 DoubleClickAction::SpecificApp => open_url_or_file(exe),
                 DoubleClickAction::ChangeSkin => self.handle_command(u32::from(ID_CHANGE_SKIN)),
-                DoubleClickAction::FanControl => {
-                    FanControlWindow::open_or_focus(self.hwnd, self.ecc.client());
-                }
+                DoubleClickAction::FanControl => self.open_options_at_tab(3),
                 DoubleClickAction::None => {}
             }
+        }
+
+        fn open_options_at_tab(&mut self, init_tab: usize) {
+            self.cfg.general.auto_start = autostart::is_auto_start_enabled();
+            let pitems: Vec<(String, String)> = self
+                .plugins
+                .items
+                .iter()
+                .map(|i| (i.item_id.clone(), i.item_name.clone()))
+                .collect();
+            let adapter_names: Vec<String> = self
+                .monitor
+                .latest
+                .adapters
+                .iter()
+                .map(|a| a.description.clone())
+                .collect();
+            if show_options_dialog(
+                self.hwnd,
+                &mut self.cfg,
+                self.ecc.client(),
+                &self.skin,
+                &pitems,
+                &adapter_names,
+                init_tab,
+            ) {
+                self.apply_config_and_save();
+            } else {
+                self.tick_and_render();
+            }
+            trim_working_set();
         }
 
         fn handle_command(&mut self, cmd: u32) {
             // Embedded ECC fan control commands
             if cmd == CMD_ECC_OPEN_PANEL {
-                FanControlWindow::open_or_focus(self.hwnd, self.ecc.client());
+                self.open_options_at_tab(3);
                 return;
             }
             if cmd == CMD_ECC_MODE_CURVE {
@@ -732,31 +757,7 @@ mod app {
                 }
                 ID_OPTIONS | ID_OPTIONS2 => {
                     let init_tab = if cmd as u16 == ID_OPTIONS2 { 1 } else { 0 };
-                    self.cfg.general.auto_start = autostart::is_auto_start_enabled();
-                    let pitems: Vec<(String, String)> = self
-                        .plugins
-                        .items
-                        .iter()
-                        .map(|i| (i.item_id.clone(), i.item_name.clone()))
-                        .collect();
-                    let adapter_names: Vec<String> = self
-                        .monitor
-                        .latest
-                        .adapters
-                        .iter()
-                        .map(|a| a.description.clone())
-                        .collect();
-                    if show_options_dialog(
-                        self.hwnd,
-                        &mut self.cfg,
-                        &self.skin,
-                        &pitems,
-                        &adapter_names,
-                        init_tab,
-                    ) {
-                        self.apply_config_and_save();
-                    }
-                    trim_working_set();
+                    self.open_options_at_tab(init_tab);
                 }
                 ID_OPEN_TASK_MANAGER => open_task_manager(),
                 ID_HELP => open_url_or_file(
@@ -979,16 +980,6 @@ mod app {
                     });
                 }
                 LRESULT(handled)
-            }
-            WM_FAN_WND_CHANGED => {
-                let _ = APP.try_with(|cell| {
-                    if let Ok(mut g) = cell.try_borrow_mut()
-                        && let Some(app) = g.as_mut()
-                    {
-                        app.tick_and_render();
-                    }
-                });
-                LRESULT(0)
             }
             WM_COMMAND => {
                 let cmd = (wparam.0 & 0xFFFF) as u32;

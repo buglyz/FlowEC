@@ -219,7 +219,6 @@ pub struct FanPanelState {
     pub oem_released: bool,
     pub hardware_ready: bool,
     pub hardware_error: Option<String>,
-    pub config_version: u64,
 }
 
 /// Deserialize curve points accepting either numeric or string JSON values (matches Go `Point`).

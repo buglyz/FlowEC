@@ -491,7 +491,7 @@ mod win {
                 PCWSTR(status_line.as_ptr()),
             );
 
-            let panel_label = to_wide("打开风扇控制面板...");
+            let panel_label = to_wide("风扇控制设置...");
             let _ = AppendMenuW(
                 sub,
                 MF_STRING,

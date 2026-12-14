@@ -63,10 +63,6 @@ impl SharedEccState {
         })
     }
 
-    pub fn config_version(&self) -> u64 {
-        self.version.load(Ordering::Relaxed)
-    }
-
     pub fn config_snapshot(&self) -> EccConfig {
         self.cfg.read().map(|g| g.clone()).unwrap_or_default()
     }

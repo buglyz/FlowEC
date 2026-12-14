@@ -1,5 +1,7 @@
 //! Native Win32 RC dialog bindings — 1:1 port of upstream `TrafficMonitor.rc` dialogs.
 
+pub mod fan_plots;
+pub mod fan_settings;
 pub mod info_history;
 pub mod options;
 pub mod skin_plugin;

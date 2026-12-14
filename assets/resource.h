@@ -464,6 +464,40 @@
 #define ID_PLUGIN_COMMAND_MAX           33664
 #define ID_RESTORE_DEFAULT              33665
 
+// Embedded ECC Fan Control settings tab inside IDD_OPTIONS_DIALOG
+#define IDD_FAN_SETTINGS_DIALOG         345
+#define IDC_FAN_HW_STATUS_STATIC        1301
+#define IDC_FAN_TELEMETRY_STATIC        1302
+#define IDC_FAN_OEM_RELEASE_CHECK       1303
+#define IDC_FAN_MODE_CURVE_RADIO        1304
+#define IDC_FAN_MODE_TARGET_RADIO       1305
+#define IDC_FAN_MANUAL_CHECK            1306
+#define IDC_FAN_MANUAL_SLIDER           1307
+#define IDC_FAN_MANUAL_VALUE_STATIC     1308
+#define IDC_FAN_PRESET_COMBO            1309
+#define IDC_FAN_PRESET_SAVE_BTN         1310
+#define IDC_FAN_PRESET_ADD_BTN          1311
+#define IDC_FAN_PRESET_AUX_BTN          1312
+#define IDC_FAN_STRATEGY_COMBO          1313
+#define IDC_FAN_RESET_CURVE_BTN         1314
+#define IDC_FAN_TARGET_TEMP_EDIT        1315
+#define IDC_FAN_TARGET_HYST_EDIT        1316
+#define IDC_FAN_TARGET_KP_EDIT          1317
+#define IDC_FAN_CURVE_CANVAS            1318
+#define IDC_FAN_PT_TEMP_1               1320
+#define IDC_FAN_PT_TEMP_2               1321
+#define IDC_FAN_PT_TEMP_3               1322
+#define IDC_FAN_PT_TEMP_4               1323
+#define IDC_FAN_PT_TEMP_5               1324
+#define IDC_FAN_PT_SPEED_1              1325
+#define IDC_FAN_PT_SPEED_2              1326
+#define IDC_FAN_PT_SPEED_3              1327
+#define IDC_FAN_PT_SPEED_4              1328
+#define IDC_FAN_PT_SPEED_5              1329
+#define IDC_FAN_HISTORY_RANGE_COMBO     1330
+#define IDC_FAN_HISTORY_HINT_STATIC     1331
+#define IDC_FAN_HISTORY_CANVAS          1332
+
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED

@@ -176,7 +176,7 @@ mod win {
         let d5 = "打开指定应用程序".to_owned();
         let d6 = load_text("IDS_CHANGE_SKIN");
         let d7 = load_text("IDS_NONE");
-        let d8 = "打开风扇控制面板";
+        let d8 = "打开风扇控制设置";
         combo_reset_and_fill(
             hwnd,
             IDC_DOUBLE_CLICK_COMBO,
