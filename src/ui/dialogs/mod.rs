@@ -16,17 +16,15 @@ pub mod helpers {
         CreateSolidBrush, DeleteObject, HBRUSH, InvalidateRect, UpdateWindow,
     };
     use windows::Win32::UI::Controls::{
-        GetScrollInfo, LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCOLUMNW, LVIF_TEXT,
-        LVITEMW, LVM_DELETEALLITEMS, LVM_INSERTCOLUMNW, LVM_INSERTITEMW,
-        LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW, LVS_EX_FULLROWSELECT, LVS_EX_GRIDLINES,
-        SetScrollInfo,
+        LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCOLUMNW, LVIF_TEXT, LVITEMW,
+        LVM_DELETEALLITEMS, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE,
+        LVM_SETITEMTEXTW, LVS_EX_FULLROWSELECT, LVS_EX_GRIDLINES, SetScrollInfo,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         BM_GETCHECK, BM_SETCHECK, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL,
         GetClientRect, GetDlgItem, GetWindowTextW, ICON_BIG, ICON_SMALL, SB_LINEDOWN, SB_LINEUP,
         SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT, SCROLLINFO, SIF_ALL,
-        SIF_POS, SIF_TRACKPOS, ScrollWindow, SendDlgItemMessageW, SendMessageW, SetWindowTextW,
-        WM_SETICON,
+        SIF_POS, ScrollWindow, SendDlgItemMessageW, SendMessageW, SetWindowTextW, WM_SETICON,
     };
     use windows::core::PWSTR;
 
@@ -280,17 +278,7 @@ pub mod helpers {
             x if x == SB_PAGEUP.0 as u32 => (*current_pos - page).max(0),
             x if x == SB_PAGEDOWN.0 as u32 => (*current_pos + page).min(max_pos),
             x if x == SB_THUMBTRACK.0 as u32 || x == SB_THUMBPOSITION.0 as u32 => {
-                let mut si = SCROLLINFO {
-                    cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
-                    fMask: SIF_TRACKPOS,
-                    ..Default::default()
-                };
-                // SAFETY: Reading live 32-bit scrollbar thumb track position.
-                let track = if unsafe { GetScrollInfo(hwnd, SB_VERT, &mut si) }.is_ok() {
-                    si.nTrackPos
-                } else {
-                    ((wparam.0 >> 16) & 0xFFFF) as i16 as i32
-                };
+                let track = ((wparam.0 >> 16) & 0xFFFF) as i16 as i32;
                 track.clamp(0, max_pos)
             }
             _ => return,
