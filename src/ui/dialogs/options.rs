@@ -5,7 +5,7 @@
 mod win {
     use std::cell::RefCell;
 
-    use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{DeleteObject, HBRUSH};
     use windows::Win32::UI::Controls::{
         NMHDR, TCIF_TEXT, TCITEMW, TCM_ADJUSTRECT, TCM_GETCURSEL, TCM_INSERTITEMW, TCM_SETCURSEL,
@@ -13,9 +13,9 @@ mod win {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateDialogParamW, DialogBoxParamW, EndDialog, GWL_STYLE, GetClientRect, GetDlgItem,
-        GetWindowLongW, MoveWindow, SW_HIDE, SW_SHOW, SendMessageW, SetWindowLongW, ShowWindow,
-        WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_INITDIALOG, WM_MOUSEWHEEL, WM_NOTIFY,
-        WM_SHOWWINDOW, WM_SIZE, WM_VSCROLL, WS_VSCROLL,
+        GetWindowLongW, GetWindowRect, MINMAXINFO, MoveWindow, SW_HIDE, SW_SHOW, SendMessageW,
+        SetWindowLongW, ShowWindow, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_GETMINMAXINFO,
+        WM_INITDIALOG, WM_MOUSEWHEEL, WM_NOTIFY, WM_SHOWWINDOW, WM_SIZE, WM_VSCROLL, WS_VSCROLL,
     };
     use windows::core::{PCWSTR, PWSTR};
 
@@ -89,6 +89,8 @@ mod win {
         static MAIN_TAB_BRUSH: RefCell<HBRUSH> = RefCell::new(HBRUSH::default());
         static GEN_SCROLL_Y: RefCell<i32> = const { RefCell::new(0) };
         static GEN_CONTENT_H: RefCell<i32> = const { RefCell::new(820) };
+        static GEN_WHEEL_REMAINDER: RefCell<i32> = const { RefCell::new(0) };
+        static OPTIONS_BASE_PAGE_WIDTH: RefCell<i32> = const { RefCell::new(0) };
     }
 
     pub fn with_draft<R>(f: impl FnOnce(&OptionsDraft) -> R) -> Option<R> {
@@ -110,6 +112,7 @@ mod win {
         adapter_names: &[String],
         initial_tab: usize,
     ) -> bool {
+        OPTIONS_BASE_PAGE_WIDTH.with(|width| *width.borrow_mut() = 0);
         DRAFT.with(|cell| {
             *cell.borrow_mut() = Some(OptionsDraft {
                 cfg: cfg.clone(),
@@ -223,6 +226,16 @@ mod win {
                     }
                     .unwrap_or_default();
 
+                    if !p3.0.is_null() {
+                        let mut page_rect = RECT::default();
+                        // SAFETY: Capturing the fan template width before the parent resizes it.
+                        if unsafe { GetClientRect(p3, &mut page_rect) }.is_ok() {
+                            OPTIONS_BASE_PAGE_WIDTH.with(|width| {
+                                *width.borrow_mut() = page_rect.right - page_rect.left;
+                            });
+                        }
+                    }
+
                     // Enable vertical scrollbar on tall tabs (Taskbar, General & Fan Control)
                     for p in [p1, p2, p3] {
                         if !p.0.is_null() {
@@ -287,6 +300,10 @@ mod win {
                 layout_options_dialog(hwnd);
                 1
             }
+            WM_GETMINMAXINFO => {
+                set_options_minimum_size(hwnd, lparam);
+                0
+            }
             WM_NOTIFY => {
                 let nm = unsafe { &*(lparam.0 as *const NMHDR) };
                 if nm.idFrom == usize::from(IDC_TAB1) && nm.code == TCN_SELCHANGE {
@@ -332,14 +349,15 @@ mod win {
         }
         let cw = rc.right - rc.left;
         let ch = rc.bottom - rc.top;
-        if cw < 200 || ch < 160 {
+        let dpi = get_window_dpi(hwnd);
+        let (min_width, min_height) = minimum_options_client_size(dpi);
+        if cw < min_width || ch < min_height {
             return;
         }
-        let dpi = get_window_dpi(hwnd);
         let m = scale_dpi(10, dpi);
-        let bw = scale_dpi(76, dpi);
-        let bh = scale_dpi(24, dpi);
         let gap = scale_dpi(8, dpi);
+        let bw = options_button_width(cw, dpi);
+        let bh = scale_dpi(24, dpi);
         let btn_y = ch - m - bh;
         let apply_x = cw - m - bw;
         let cancel_x = apply_x - gap - bw;
@@ -384,6 +402,89 @@ mod win {
                     }
                 });
             }
+        }
+    }
+
+    fn minimum_options_client_size(dpi: i32) -> (i32, i32) {
+        let margin = scale_dpi(10, dpi);
+        let button_gap = scale_dpi(8, dpi);
+        let button_width = scale_dpi(76, dpi);
+        let button_row = margin * 2 + button_width * 3 + button_gap * 2;
+        let page_width = OPTIONS_BASE_PAGE_WIDTH.with(|width| *width.borrow());
+        let page_min_width = if page_width > 0 {
+            (page_width * 3 / 4) + margin * 2 + scale_dpi(28, dpi)
+        } else {
+            scale_dpi(340, dpi)
+        };
+        (page_min_width.max(button_row), scale_dpi(160, dpi))
+    }
+
+    fn options_button_width(client_width: i32, dpi: i32) -> i32 {
+        let margin = scale_dpi(10, dpi);
+        let gap = scale_dpi(8, dpi);
+        let preferred = scale_dpi(76, dpi);
+        let minimum = scale_dpi(44, dpi);
+        let available = ((client_width - margin * 2 - gap * 2) / 3).max(minimum);
+        preferred.min(available)
+    }
+
+    fn set_options_minimum_size(hwnd: HWND, lparam: LPARAM) {
+        if lparam.0 == 0 {
+            return;
+        }
+        let dpi = get_window_dpi(hwnd);
+        let (client_min_width, client_min_height) = minimum_options_client_size(dpi);
+        let mut window_rect = RECT::default();
+        let mut client_rect = RECT::default();
+        // SAFETY: Measuring dialog frame dimensions to convert client minimums to track size.
+        let (frame_width, frame_height) = unsafe {
+            let window_ok = GetWindowRect(hwnd, &mut window_rect).is_ok();
+            let client_ok = GetClientRect(hwnd, &mut client_rect).is_ok();
+            if window_ok && client_ok {
+                (
+                    (window_rect.right - window_rect.left) - (client_rect.right - client_rect.left),
+                    (window_rect.bottom - window_rect.top) - (client_rect.bottom - client_rect.top),
+                )
+            } else {
+                (scale_dpi(16, dpi), scale_dpi(39, dpi))
+            }
+        };
+        // SAFETY: WM_GETMINMAXINFO supplies a writable MINMAXINFO pointer in LPARAM.
+        let info = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
+        info.ptMinTrackSize = POINT {
+            x: client_min_width + frame_width.max(0),
+            y: client_min_height + frame_height.max(0),
+        };
+    }
+
+    #[cfg(test)]
+    mod layout_tests {
+        use super::{OPTIONS_BASE_PAGE_WIDTH, minimum_options_client_size, options_button_width};
+
+        #[test]
+        fn button_row_stays_inside_a_narrow_client_area() {
+            let client_width = 200;
+            let margin = 10;
+            let gap = 8;
+            let button_width = options_button_width(client_width, 96);
+            let first_button_x = client_width - margin - button_width * 3 - gap * 2;
+
+            assert_eq!(button_width, 54);
+            assert!(first_button_x >= margin);
+        }
+
+        #[test]
+        fn minimum_width_fits_the_preferred_button_row() {
+            let (width, _) = minimum_options_client_size(96);
+            assert!(width >= 10 * 2 + 76 * 3 + 8 * 2);
+        }
+
+        #[test]
+        fn minimum_width_keeps_the_fan_page_above_its_scale_floor() {
+            OPTIONS_BASE_PAGE_WIDTH.with(|page_width| *page_width.borrow_mut() = 400);
+            let (width, _) = minimum_options_client_size(96);
+
+            assert!(width >= 400 * 3 / 4 + 10 * 2 + 28);
         }
     }
 
@@ -819,7 +920,15 @@ mod win {
             }
             WM_MOUSEWHEEL => {
                 GEN_SCROLL_Y.with(|y| {
-                    handle_mousewheel_scroll(hwnd, wparam, &mut y.borrow_mut(), content_h)
+                    GEN_WHEEL_REMAINDER.with(|remainder| {
+                        handle_mousewheel_scroll(
+                            hwnd,
+                            wparam,
+                            &mut y.borrow_mut(),
+                            content_h,
+                            &mut remainder.borrow_mut(),
+                        )
+                    })
                 });
                 1
             }

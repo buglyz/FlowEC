@@ -56,6 +56,7 @@ mod win {
 
     struct TabUiState {
         scroll_y: i32,
+        wheel_remainder: i32,
         content_h: i32,
         text_brush: HBRUSH,
         back_brush: HBRUSH,
@@ -65,6 +66,7 @@ mod win {
     thread_local! {
         static TAB_UI: RefCell<TabUiState> = RefCell::new(TabUiState {
             scroll_y: 0,
+            wheel_remainder: 0,
             content_h: 920,
             text_brush: HBRUSH::default(),
             back_brush: HBRUSH::default(),
@@ -308,6 +310,7 @@ mod win {
                 TAB_UI.with(|u| {
                     let mut st = u.borrow_mut();
                     st.scroll_y = 0;
+                    st.wheel_remainder = 0;
                     st.content_h = measured;
                 });
                 with_draft(|d| load_controls(hwnd, &d.cfg));
@@ -341,7 +344,13 @@ mod win {
                 TAB_UI.with(|u| {
                     let mut st = u.borrow_mut();
                     let h = st.content_h;
-                    handle_mousewheel_scroll(hwnd, wparam, &mut st.scroll_y, h);
+                    handle_mousewheel_scroll(
+                        hwnd,
+                        wparam,
+                        &mut st.scroll_y,
+                        h,
+                        &mut st.wheel_remainder,
+                    );
                 });
                 1
             }

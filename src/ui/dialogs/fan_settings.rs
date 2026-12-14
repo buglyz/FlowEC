@@ -9,8 +9,8 @@ mod win {
     use chrono::Local;
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, COLOR_BTNFACE, EndPaint, HBRUSH, HFONT, InvalidateRect, PAINTSTRUCT,
-        ScreenToClient,
+        BeginPaint, COLOR_BTNFACE, CreateFontIndirectW, DeleteObject, EndPaint, HBRUSH, HGDIOBJ,
+        HFONT, InvalidateRect, LOGFONTW, PAINTSTRUCT, ScreenToClient,
     };
     use windows::Win32::UI::Controls::{TBM_SETPOS, TBM_SETRANGE};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -19,15 +19,16 @@ mod win {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         BS_PUSHBUTTON, CBN_SELCHANGE, CreateWindowExW, DefWindowProcW, DestroyWindow,
-        DispatchMessageW, EN_KILLFOCUS, ES_AUTOHSCROLL, GetClientRect, GetDlgItem, GetMessageW,
-        GetParent, GetWindowRect, GetWindowTextW, HMENU, IDC_ARROW, IDC_HAND, KillTimer,
-        LoadCursorW, MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW, PostQuitMessage, RegisterClassW,
-        SW_HIDE, SW_SHOW, SendDlgItemMessageW, SendMessageW, SetCursor, SetForegroundWindow,
-        SetTimer, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-        WM_COMMAND, WM_DESTROY, WM_ERASEBKGND, WM_GETFONT, WM_HSCROLL, WM_INITDIALOG, WM_KEYDOWN,
+        DispatchMessageW, EN_KILLFOCUS, ES_AUTOHSCROLL, EnumChildWindows, GetClientRect,
+        GetDlgItem, GetMessageW, GetParent, GetWindowRect, GetWindowTextW, HMENU, IDC_ARROW,
+        IDC_HAND, KillTimer, LoadCursorW, MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW,
+        PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
+        SendDlgItemMessageW, SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos,
+        ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+        WM_DESTROY, WM_ERASEBKGND, WM_GETFONT, WM_HSCROLL, WM_INITDIALOG, WM_KEYDOWN,
         WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETCURSOR,
-        WM_SETFONT, WM_SHOWWINDOW, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSW, WS_BORDER, WS_CAPTION,
-        WS_CHILD, WS_EX_CLIENTEDGE, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        WM_SETFONT, WM_SHOWWINDOW, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSW, WS_BORDER,
+        WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
     use windows::core::PCWSTR;
 
@@ -111,10 +112,31 @@ mod win {
         syncing: bool,
     }
 
+    struct FanControlLayout {
+        hwnd: HWND,
+        rect: RECT,
+        font: HFONT,
+    }
+
+    struct FanLayoutState {
+        controls: Vec<FanControlLayout>,
+        base_view_width: Option<i32>,
+        base_content_height: i32,
+        scale: f32,
+        scaled_fonts: Vec<HFONT>,
+    }
+
+    struct FanControlCapture<'a> {
+        parent: HWND,
+        controls: &'a mut Vec<FanControlLayout>,
+    }
+
     thread_local! {
         static FAN_TAB: RefCell<Option<FanTabState>> = const { RefCell::new(None) };
         static FAN_SCROLL_Y: RefCell<i32> = const { RefCell::new(0) };
         static FAN_CONTENT_H: RefCell<i32> = const { RefCell::new(980) };
+        static FAN_WHEEL_REMAINDER: RefCell<i32> = const { RefCell::new(0) };
+        static FAN_LAYOUT: RefCell<Option<FanLayoutState>> = const { RefCell::new(None) };
     }
 
     pub fn save_fan_tab(dlg: HWND) {
@@ -141,7 +163,9 @@ mod win {
                     measure_dialog_content_height(hwnd, scale_dpi(14, get_window_dpi(hwnd)));
                 FAN_CONTENT_H.with(|h| *h.borrow_mut() = measured);
                 FAN_SCROLL_Y.with(|y| *y.borrow_mut() = 0);
+                FAN_WHEEL_REMAINDER.with(|remainder| *remainder.borrow_mut() = 0);
                 init_fan_tab(hwnd);
+                capture_fan_layout(hwnd);
                 // SAFETY: Starting 1-second live telemetry & chart refresh timer.
                 unsafe {
                     let _ = SetTimer(hwnd, FAN_REFRESH_TIMER_ID, 1000, None);
@@ -149,7 +173,12 @@ mod win {
                 1
             }
             WM_SIZE => {
-                FAN_SCROLL_Y.with(|y| sync_vertical_scroll(hwnd, &mut y.borrow_mut(), content_h));
+                FAN_SCROLL_Y.with(|y| {
+                    let mut scroll_y = y.borrow_mut();
+                    let measured_h = resize_fan_layout(hwnd, &mut scroll_y).unwrap_or(content_h);
+                    FAN_CONTENT_H.with(|height| *height.borrow_mut() = measured_h);
+                    sync_vertical_scroll(hwnd, &mut scroll_y, measured_h);
+                });
                 1
             }
             WM_SHOWWINDOW if wparam.0 != 0 => {
@@ -166,7 +195,17 @@ mod win {
             }
             WM_MOUSEWHEEL => {
                 FAN_SCROLL_Y.with(|y| {
-                    handle_mousewheel_scroll(hwnd, wparam, &mut y.borrow_mut(), content_h)
+                    FAN_WHEEL_REMAINDER.with(|remainder| {
+                        let mut scroll_y = y.borrow_mut();
+                        let mut wheel_remainder = remainder.borrow_mut();
+                        handle_mousewheel_scroll(
+                            hwnd,
+                            wparam,
+                            &mut scroll_y,
+                            content_h,
+                            &mut wheel_remainder,
+                        )
+                    })
                 });
                 1
             }
@@ -194,11 +233,247 @@ mod win {
                 unsafe {
                     let _ = KillTimer(hwnd, FAN_REFRESH_TIMER_ID);
                 }
+                release_fan_layout();
                 FAN_TAB.with(|c| *c.borrow_mut() = None);
                 0
             }
             _ => 0,
         }
+    }
+
+    unsafe extern "system" fn capture_fan_control(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: LPARAM points to the live capture context passed by `capture_fan_layout`.
+        let capture = unsafe { &mut *(lparam.0 as *mut FanControlCapture<'_>) };
+        if unsafe { GetParent(hwnd) }.ok() != Some(capture.parent) {
+            return BOOL(1);
+        }
+
+        let mut screen_rect = RECT::default();
+        if unsafe { GetWindowRect(hwnd, &mut screen_rect) }.is_err() {
+            return BOOL(1);
+        }
+        let mut top_left = POINT {
+            x: screen_rect.left,
+            y: screen_rect.top,
+        };
+        let mut bottom_right = POINT {
+            x: screen_rect.right,
+            y: screen_rect.bottom,
+        };
+        unsafe {
+            let _ = ScreenToClient(capture.parent, &mut top_left);
+            let _ = ScreenToClient(capture.parent, &mut bottom_right);
+        }
+        let font = HFONT(
+            unsafe { SendMessageW(hwnd, WM_GETFONT, WPARAM(0), LPARAM(0)) }
+                .0 as *mut c_void,
+        );
+        capture.controls.push(FanControlLayout {
+            hwnd,
+            rect: RECT {
+                left: top_left.x,
+                top: top_left.y,
+                right: bottom_right.x,
+                bottom: bottom_right.y,
+            },
+            font,
+        });
+        BOOL(1)
+    }
+
+    fn capture_fan_layout(hwnd: HWND) {
+        let mut controls = Vec::new();
+        let mut capture = FanControlCapture {
+            parent: hwnd,
+            controls: &mut controls,
+        };
+        // SAFETY: Enumerating page descendants and retaining only direct child controls.
+        let _ = unsafe {
+            EnumChildWindows(
+                hwnd,
+                Some(capture_fan_control),
+                LPARAM((&mut capture as *mut FanControlCapture<'_>) as isize),
+            )
+        };
+        let content_height = FAN_CONTENT_H.with(|height| *height.borrow());
+        FAN_LAYOUT.with(|layout| {
+            *layout.borrow_mut() = Some(FanLayoutState {
+                controls,
+                base_view_width: None,
+                base_content_height: content_height,
+                scale: 1.0,
+                scaled_fonts: Vec::new(),
+            });
+        });
+    }
+
+    fn fan_layout_scale(base_width: i32, current_width: i32) -> f32 {
+        let ratio = current_width.max(1) as f32 / base_width.max(1) as f32;
+        ((ratio * 20.0).round() / 20.0).clamp(0.75, 1.6)
+    }
+
+    fn fan_effective_dpi(hwnd: HWND) -> i32 {
+        let dpi = get_window_dpi(hwnd);
+        FAN_LAYOUT.with(|layout| {
+            layout
+                .borrow()
+                .as_ref()
+                .map(|state| (dpi as f32 * state.scale).round() as i32)
+                .unwrap_or(dpi)
+        })
+    }
+
+    #[cfg(test)]
+    mod layout_tests {
+        use super::fan_layout_scale;
+
+        #[test]
+        fn scales_down_with_a_smaller_window_and_keeps_readable_floor() {
+            assert_eq!(fan_layout_scale(400, 320), 0.8);
+            assert_eq!(fan_layout_scale(400, 100), 0.75);
+        }
+
+        #[test]
+        fn scales_up_and_caps_extreme_window_sizes() {
+            assert_eq!(fan_layout_scale(400, 500), 1.25);
+            assert_eq!(fan_layout_scale(400, 1000), 1.6);
+        }
+    }
+
+    fn resize_fan_layout(hwnd: HWND, scroll_y: &mut i32) -> Option<i32> {
+        let mut client_rect = RECT::default();
+        // SAFETY: Reading current fan page client width for responsive scaling.
+        if unsafe { GetClientRect(hwnd, &mut client_rect) }.is_err() {
+            return None;
+        }
+        let current_width = client_rect.right - client_rect.left;
+        FAN_LAYOUT.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            let layout = slot.as_mut()?;
+            let Some(base_width) = layout.base_view_width else {
+                layout.base_view_width = Some(current_width.max(1));
+                return Some(layout.base_content_height);
+            };
+
+            let next_scale = fan_layout_scale(base_width, current_width);
+            let next_content_height =
+                (layout.base_content_height as f32 * next_scale).round() as i32;
+            if (next_scale - layout.scale).abs() < f32::EPSILON {
+                return Some(next_content_height);
+            }
+
+            *scroll_y = ((*scroll_y as f32 * next_scale / layout.scale.max(0.01)).round() as i32)
+                .max(0);
+            for control in &layout.controls {
+                let left = (control.rect.left as f32 * next_scale).round() as i32;
+                let top = (control.rect.top as f32 * next_scale).round() as i32 - *scroll_y;
+                let width = ((control.rect.right - control.rect.left) as f32 * next_scale)
+                    .round()
+                    .max(1.0) as i32;
+                let height = ((control.rect.bottom - control.rect.top) as f32 * next_scale)
+                    .round()
+                    .max(1.0) as i32;
+                // SAFETY: Repositioning captured direct children within their fan page.
+                let _ = unsafe {
+                    SetWindowPos(
+                        control.hwnd,
+                        HWND::default(),
+                        left,
+                        top,
+                        width,
+                        height,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                };
+            }
+            apply_fan_font_scale(layout, next_scale);
+            layout.scale = next_scale;
+            Some(next_content_height)
+        })
+    }
+
+    fn apply_fan_font_scale(layout: &mut FanLayoutState, scale: f32) {
+        let previous_fonts = std::mem::take(&mut layout.scaled_fonts);
+        let mut font_map: Vec<(HFONT, HFONT)> = Vec::new();
+        for control in &layout.controls {
+            if control.font.0.is_null() {
+                continue;
+            }
+            let scaled_font = if let Some((_, scaled)) = font_map
+                .iter()
+                .find(|(original, _)| original.0 == control.font.0)
+            {
+                *scaled
+            } else if (scale - 1.0).abs() < f32::EPSILON {
+                control.font
+            } else {
+                let mut log_font = LOGFONTW::default();
+                // SAFETY: Copying LOGFONTW metadata from the original dialog font handle.
+                let copied = unsafe {
+                    GetObjectW(
+                        HGDIOBJ(control.font.0),
+                        std::mem::size_of::<LOGFONTW>() as i32,
+                        Some((&mut log_font as *mut LOGFONTW).cast()),
+                    )
+                };
+                if copied == 0 {
+                    control.font
+                } else {
+                    let height = (log_font.lfHeight as f32 * scale).round() as i32;
+                    log_font.lfHeight = if log_font.lfHeight != 0 && height == 0 {
+                        log_font.lfHeight.signum()
+                    } else {
+                        height
+                    };
+                    // SAFETY: Creating a temporary font with the scaled LOGFONTW dimensions.
+                    let scaled = unsafe { CreateFontIndirectW(&log_font) };
+                    if scaled.0.is_null() {
+                        control.font
+                    } else {
+                        font_map.push((control.font, scaled));
+                        scaled
+                    }
+                }
+            };
+            // SAFETY: Applying the selected font and asking the control to redraw.
+            let _ = unsafe {
+                SendMessageW(
+                    control.hwnd,
+                    WM_SETFONT,
+                    WPARAM(scaled_font.0 as usize),
+                    LPARAM(1),
+                )
+            };
+        }
+        layout.scaled_fonts = font_map.into_iter().map(|(_, font)| font).collect();
+        for font in previous_fonts {
+            // SAFETY: All controls now reference the new scaled fonts or their originals.
+            let _ = unsafe { DeleteObject(HGDIOBJ(font.0)) };
+        }
+    }
+
+    fn release_fan_layout() {
+        FAN_LAYOUT.with(|cell| {
+            if let Some(layout) = cell.borrow_mut().take() {
+                for control in &layout.controls {
+                    if !control.font.0.is_null() {
+                        // SAFETY: Restoring each control's original dialog font before cleanup.
+                        let _ = unsafe {
+                            SendMessageW(
+                                control.hwnd,
+                                WM_SETFONT,
+                                WPARAM(control.font.0 as usize),
+                                LPARAM(0),
+                            )
+                        };
+                    }
+                }
+                for font in layout.scaled_fonts {
+                    // SAFETY: Releasing fonts owned by this fan page after restoring originals.
+                    let _ = unsafe { DeleteObject(HGDIOBJ(font.0)) };
+                }
+            }
+        });
     }
 
     fn init_fan_tab(dlg: HWND) {
@@ -750,7 +1025,7 @@ mod win {
                     let _ = GetClientRect(hwnd, &mut rc);
                     BeginPaint(hwnd, &mut ps)
                 };
-                let dpi = get_window_dpi(hwnd);
+                let dpi = fan_effective_dpi(hwnd);
                 let _ = FAN_TAB.try_with(|c| {
                     if let Ok(g) = c.try_borrow()
                         && let Some(st) = g.as_ref()
@@ -802,7 +1077,7 @@ mod win {
                 let mut rc = RECT::default();
                 // SAFETY: Querying child plot size.
                 let _ = unsafe { GetClientRect(hwnd, &mut rc) };
-                let dpi = get_window_dpi(hwnd);
+                let dpi = fan_effective_dpi(hwnd);
                 let _ = FAN_TAB.try_with(|c| {
                     if let Ok(mut g) = c.try_borrow_mut()
                         && let Some(st) = g.as_mut()
@@ -834,7 +1109,7 @@ mod win {
                 let _ = unsafe { GetClientRect(hwnd, &mut rc) };
                 let w = rc.right - rc.left;
                 let h = rc.bottom - rc.top;
-                let dpi = get_window_dpi(hwnd);
+                let dpi = fan_effective_dpi(hwnd);
                 let _ = FAN_TAB.try_with(|c| {
                     if let Ok(mut g) = c.try_borrow_mut()
                         && let Some(st) = g.as_mut()
@@ -932,7 +1207,7 @@ mod win {
                     let _ = GetClientRect(hwnd, &mut rc);
                     BeginPaint(hwnd, &mut ps)
                 };
-                let dpi = get_window_dpi(hwnd);
+                let dpi = fan_effective_dpi(hwnd);
                 let mut hint_update: Option<(HWND, String)> = None;
                 let _ = FAN_TAB.try_with(|c| {
                     if let Ok(g) = c.try_borrow()

@@ -291,6 +291,7 @@ pub mod helpers {
         wparam: WPARAM,
         current_pos: &mut i32,
         content_height: i32,
+        wheel_remainder: &mut i32,
     ) {
         let mut rc = RECT::default();
         // SAFETY: Getting client height.
@@ -298,9 +299,22 @@ pub mod helpers {
         let page = (rc.bottom - rc.top).max(1);
         let max_pos = (content_height - page).max(0);
         let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
-        let step = if delta > 0 { -48 } else { 48 };
+        let step = wheel_delta_to_scroll(i32::from(delta), wheel_remainder);
+        if step == 0 {
+            return;
+        }
         let new_pos = (*current_pos + step).clamp(0, max_pos);
         apply_scroll_pos(hwnd, current_pos, new_pos);
+    }
+
+    fn wheel_delta_to_scroll(delta: i32, remainder: &mut i32) -> i32 {
+        const WHEEL_DELTA: i32 = 120;
+        const SCROLL_PIXELS_PER_NOTCH: i32 = 48;
+
+        *remainder = (*remainder).saturating_add(delta);
+        let notches = *remainder / WHEEL_DELTA;
+        *remainder %= WHEEL_DELTA;
+        -notches * SCROLL_PIXELS_PER_NOTCH
     }
 
     fn apply_scroll_pos(hwnd: HWND, current_pos: &mut i32, new_pos: i32) {
@@ -320,6 +334,29 @@ pub mod helpers {
             SetScrollInfo(hwnd, SB_VERT, &si, true);
             let _ = ScrollWindow(hwnd, 0, dy, None, None);
             let _ = UpdateWindow(hwnd);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::wheel_delta_to_scroll;
+
+        #[test]
+        fn accumulates_partial_wheel_deltas() {
+            let mut remainder = 0;
+            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), 0);
+            assert_eq!(remainder, 60);
+            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), -48);
+            assert_eq!(remainder, 0);
+        }
+
+        #[test]
+        fn scrolls_multiple_notches_and_handles_reverse_direction() {
+            let mut remainder = 0;
+            assert_eq!(wheel_delta_to_scroll(-240, &mut remainder), 96);
+            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), 0);
+            assert_eq!(wheel_delta_to_scroll(60, &mut remainder), -48);
+            assert_eq!(remainder, 0);
         }
     }
 
