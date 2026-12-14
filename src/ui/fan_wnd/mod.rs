@@ -23,8 +23,8 @@ mod win {
         GetSystemMetrics, IDC_ARROW, LoadCursorW, MB_ICONQUESTION, MB_YESNO, MessageBoxW,
         PostMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_RESTORE, SW_SHOW,
         SetForegroundWindow, ShowWindow, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
-        WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO,
-        WM_HSCROLL, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SIZE, WNDCLASSW,
+        WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_HSCROLL,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SIZE, WNDCLASSW,
         WS_OVERLAPPEDWINDOW,
     };
     use windows::core::PCWSTR;
@@ -149,7 +149,12 @@ mod win {
             if !self.controller_hwnd.0.is_null() {
                 // SAFETY: Posting asynchronous change notification to controller window.
                 unsafe {
-                    let _ = PostMessageW(self.controller_hwnd, WM_FAN_WND_CHANGED, WPARAM(0), LPARAM(0));
+                    let _ = PostMessageW(
+                        self.controller_hwnd,
+                        WM_FAN_WND_CHANGED,
+                        WPARAM(0),
+                        LPARAM(0),
+                    );
                 }
             }
         }
@@ -351,9 +356,13 @@ mod win {
         }
 
         fn handle_lbutton_down(&mut self, mx: i32, my: i32) {
-            if let Some(idx) =
-                hit_test_curve_point(self.layout.curve_canvas, self.dpi, &self.working_curve, mx, my)
-            {
+            if let Some(idx) = hit_test_curve_point(
+                self.layout.curve_canvas,
+                self.dpi,
+                &self.working_curve,
+                mx,
+                my,
+            ) {
                 self.dragging_point = Some(idx);
                 self.hovered_point = Some(idx);
                 // SAFETY: Capturing mouse during curve point drag.
@@ -386,7 +395,13 @@ mod win {
             }
 
             let new_hover = if self.layout.curve_canvas.contains(mx, my) {
-                hit_test_curve_point(self.layout.curve_canvas, self.dpi, &self.working_curve, mx, my)
+                hit_test_curve_point(
+                    self.layout.curve_canvas,
+                    self.dpi,
+                    &self.working_curve,
+                    mx,
+                    my,
+                )
             } else {
                 None
             };
@@ -460,7 +475,8 @@ mod win {
             let win_w = scale_dpi(1140, dpi);
             let win_h = scale_dpi(740, dpi);
             // SAFETY: Querying primary monitor dimensions to center window.
-            let (scr_w, scr_h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+            let (scr_w, scr_h) =
+                unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
             let x = ((scr_w - win_w) / 2).max(20);
             let y = ((scr_h - win_h) / 2).max(20);
             let title_w = to_wide("TrafficMonitor-ECC 风扇控制");

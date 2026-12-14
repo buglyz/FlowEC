@@ -13,9 +13,7 @@ use chrono::Local;
 use self::config::EccConfig;
 use self::controller::{FanControllerHandle, SharedEccState};
 use self::logic::valid_strategy;
-use self::types::{
-    CONTROL_MODE_CURVE, CONTROL_MODE_TARGET, FanPanelState, FanUiSnapshot, Point,
-};
+use self::types::{CONTROL_MODE_CURVE, CONTROL_MODE_TARGET, FanPanelState, FanUiSnapshot, Point};
 use self::watchdog::HeartbeatHandle;
 
 /// Cloneable thread-safe handle to the embedded ECC fan controller state.

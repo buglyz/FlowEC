@@ -118,8 +118,10 @@ impl FanLayout {
         let oem_w = s(126);
         let theme_w = s(84);
         let chk_autostart = UiRect::from_xywh(w - pad - auto_w, hdr_y + s(4), auto_w, s(24));
-        let btn_oem = UiRect::from_xywh(chk_autostart.left - gap - oem_w, hdr_y + s(2), oem_w, s(28));
-        let btn_theme = UiRect::from_xywh(btn_oem.left - gap - theme_w, hdr_y + s(2), theme_w, s(28));
+        let btn_oem =
+            UiRect::from_xywh(chk_autostart.left - gap - oem_w, hdr_y + s(2), oem_w, s(28));
+        let btn_theme =
+            UiRect::from_xywh(btn_oem.left - gap - theme_w, hdr_y + s(2), theme_w, s(28));
         let header_title = UiRect::new(pad, hdr_y, btn_theme.left - gap, hdr_y + hdr_h);
 
         // 2. Top 4 telemetry metric cards
@@ -155,7 +157,8 @@ impl FanLayout {
         let btn_mode_curve = UiRect::from_xywh(lx, r1_y, mode_w, row_h);
         let btn_mode_target = UiRect::from_xywh(btn_mode_curve.right + s(4), r1_y, mode_w, row_h);
         let chk_w = s(76);
-        let chk_manual = UiRect::from_xywh(btn_mode_target.right + s(12), r1_y + s(2), chk_w, s(22));
+        let chk_manual =
+            UiRect::from_xywh(btn_mode_target.right + s(12), r1_y + s(2), chk_w, s(22));
         let val_w = s(40);
         let lbl_manual_val = UiRect::from_xywh(lx + lw - val_w, r1_y + s(4), val_w, s(20));
         let slider_manual = UiRect::new(
@@ -172,8 +175,18 @@ impl FanLayout {
         let btn_add_w = s(56);
         let btn_save_w = s(56);
         let btn_preset_aux = UiRect::from_xywh(lx + lw - btn_aux_w, r2_y, btn_aux_w, row_h);
-        let btn_preset_add = UiRect::from_xywh(btn_preset_aux.left - s(6) - btn_add_w, r2_y, btn_add_w, row_h);
-        let btn_preset_save = UiRect::from_xywh(btn_preset_add.left - s(6) - btn_save_w, r2_y, btn_save_w, row_h);
+        let btn_preset_add = UiRect::from_xywh(
+            btn_preset_aux.left - s(6) - btn_add_w,
+            r2_y,
+            btn_add_w,
+            row_h,
+        );
+        let btn_preset_save = UiRect::from_xywh(
+            btn_preset_add.left - s(6) - btn_save_w,
+            r2_y,
+            btn_save_w,
+            row_h,
+        );
         let cmb_preset = UiRect::new(
             lbl_preset.right + s(4),
             r2_y,
@@ -186,11 +199,16 @@ impl FanLayout {
         let lbl_t_w = s(48);
         let edit_t_w = s(50);
         let lbl_target_temp = UiRect::from_xywh(lx, r3_y + s(4), lbl_t_w, s(20));
-        let edit_target_temp = UiRect::from_xywh(lbl_target_temp.right + s(2), r3_y + s(1), edit_t_w, s(24));
-        let lbl_target_hyst = UiRect::from_xywh(edit_target_temp.right + s(10), r3_y + s(4), s(48), s(20));
-        let edit_target_hyst = UiRect::from_xywh(lbl_target_hyst.right + s(2), r3_y + s(1), s(44), s(24));
-        let lbl_target_kp = UiRect::from_xywh(edit_target_hyst.right + s(10), r3_y + s(4), s(26), s(20));
-        let edit_target_kp = UiRect::from_xywh(lbl_target_kp.right + s(2), r3_y + s(1), s(44), s(24));
+        let edit_target_temp =
+            UiRect::from_xywh(lbl_target_temp.right + s(2), r3_y + s(1), edit_t_w, s(24));
+        let lbl_target_hyst =
+            UiRect::from_xywh(edit_target_temp.right + s(10), r3_y + s(4), s(48), s(20));
+        let edit_target_hyst =
+            UiRect::from_xywh(lbl_target_hyst.right + s(2), r3_y + s(1), s(44), s(24));
+        let lbl_target_kp =
+            UiRect::from_xywh(edit_target_hyst.right + s(10), r3_y + s(4), s(26), s(20));
+        let edit_target_kp =
+            UiRect::from_xywh(lbl_target_kp.right + s(2), r3_y + s(1), s(44), s(24));
         let apply_w = s(68);
         let btn_target_apply = UiRect::from_xywh(lx + lw - apply_w, r3_y, apply_w, row_h);
 

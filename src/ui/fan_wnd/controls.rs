@@ -18,8 +18,8 @@ pub mod win {
         DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_CENTER, GetMessageW, GetWindowRect,
         GetWindowTextW, HMENU, MSG, MoveWindow, PostQuitMessage, RegisterClassW, SW_SHOW,
         SendMessageW, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
-        WM_CLOSE, WM_COMMAND, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE,
-        WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+        WM_CLOSE, WM_COMMAND, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_EX_CLIENTEDGE, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     };
     use windows::core::PCWSTR;
 
@@ -159,10 +159,20 @@ pub mod win {
                 IDC_STATIC_LABEL,
             );
             let cmb_preset = create_combo(parent, font, layout.cmb_preset, IDC_FAN_PRESET_CMB);
-            let btn_preset_save =
-                create_btn(parent, font, "保存", layout.btn_preset_save, IDC_FAN_PRESET_SAVE);
-            let btn_preset_add =
-                create_btn(parent, font, "+ 新建", layout.btn_preset_add, IDC_FAN_PRESET_ADD);
+            let btn_preset_save = create_btn(
+                parent,
+                font,
+                "保存",
+                layout.btn_preset_save,
+                IDC_FAN_PRESET_SAVE,
+            );
+            let btn_preset_add = create_btn(
+                parent,
+                font,
+                "+ 新建",
+                layout.btn_preset_add,
+                IDC_FAN_PRESET_ADD,
+            );
             let btn_preset_aux = create_btn(
                 parent,
                 font,
@@ -351,7 +361,14 @@ pub mod win {
         ) {
             let cfg = &state.config;
             let is_dark = cfg.theme == "dark";
-            set_text(self.btn_theme, if is_dark { "浅色主题" } else { "深色主题" });
+            set_text(
+                self.btn_theme,
+                if is_dark {
+                    "浅色主题"
+                } else {
+                    "深色主题"
+                },
+            );
             set_text(
                 self.btn_oem,
                 if state.oem_released {
@@ -581,11 +598,8 @@ pub mod win {
     fn create_combo(parent: HWND, font: HFONT, rc: UiRect, id: u16) -> HWND {
         let cls = to_wide("COMBOBOX");
         let txt = to_wide("");
-        let style = WS_CHILD
-            | WS_VISIBLE
-            | WS_TABSTOP
-            | WS_VSCROLL
-            | WINDOW_STYLE(CBS_DROPDOWNLIST as u32);
+        let style =
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | WINDOW_STYLE(CBS_DROPDOWNLIST as u32);
         let hwnd = create_child(parent, &cls, &txt, WINDOW_EX_STYLE(0), style, rc, id);
         set_font(hwnd, font);
         hwnd
@@ -699,12 +713,7 @@ pub mod win {
     pub fn set_checked(hwnd: HWND, checked: bool) {
         // SAFETY: Setting checkbox state via BM_SETCHECK.
         unsafe {
-            let _ = SendMessageW(
-                hwnd,
-                BM_SETCHECK,
-                WPARAM(usize::from(checked)),
-                LPARAM(0),
-            );
+            let _ = SendMessageW(hwnd, BM_SETCHECK, WPARAM(usize::from(checked)), LPARAM(0));
         }
     }
 
@@ -726,7 +735,12 @@ pub mod win {
     pub fn set_slider_pos(hwnd: HWND, pos: i32) {
         // SAFETY: Updating trackbar thumb position.
         unsafe {
-            let _ = SendMessageW(hwnd, TBM_SETPOS, WPARAM(1), LPARAM(pos.clamp(0, 100) as isize));
+            let _ = SendMessageW(
+                hwnd,
+                TBM_SETPOS,
+                WPARAM(1),
+                LPARAM(pos.clamp(0, 100) as isize),
+            );
         }
     }
 
@@ -878,13 +892,23 @@ pub mod win {
                 if msg.message == windows::Win32::UI::WindowsAndMessaging::WM_KEYDOWN
                     && msg.wParam.0 == 0x0D
                 {
-                    let _ = SendMessageW(dlg, WM_COMMAND, WPARAM(usize::from(ID_PROMPT_OK)), LPARAM(0));
+                    let _ = SendMessageW(
+                        dlg,
+                        WM_COMMAND,
+                        WPARAM(usize::from(ID_PROMPT_OK)),
+                        LPARAM(0),
+                    );
                     continue;
                 }
                 if msg.message == windows::Win32::UI::WindowsAndMessaging::WM_KEYDOWN
                     && msg.wParam.0 == 0x1B
                 {
-                    let _ = SendMessageW(dlg, WM_COMMAND, WPARAM(usize::from(ID_PROMPT_CANCEL)), LPARAM(0));
+                    let _ = SendMessageW(
+                        dlg,
+                        WM_COMMAND,
+                        WPARAM(usize::from(ID_PROMPT_CANCEL)),
+                        LPARAM(0),
+                    );
                     continue;
                 }
                 let _ = TranslateMessage(&msg);

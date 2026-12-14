@@ -1,9 +1,7 @@
 //! Double-buffered GDI rendering for telemetry cards, interactive 5-point fan curve canvas,
 //! and multi-series real-time temperature/fan history chart.
 
-use crate::ecc::types::{
-    CURVE_SPEED_MAX, CURVE_SPEED_MIN, CURVE_TEMP_MAX, CURVE_TEMP_MIN, Point,
-};
+use crate::ecc::types::{CURVE_SPEED_MAX, CURVE_SPEED_MIN, CURVE_TEMP_MAX, CURVE_TEMP_MIN, Point};
 use crate::win32::scale_dpi;
 
 use super::layout::UiRect;
@@ -193,7 +191,9 @@ pub mod paint {
                 .unwrap_or("PawnIO 未就绪");
             (format!("● {reason}"), ctx.theme.danger)
         } else {
-            let ago = (Local::now() - ctx.state.latest.last_ec_write).num_seconds().max(0);
+            let ago = (Local::now() - ctx.state.latest.last_ec_write)
+                .num_seconds()
+                .max(0);
             (
                 format!("● PawnIO 已就绪 · 0x2C/0x2D · 上次写入 {ago}s 前"),
                 ctx.theme.ok,
@@ -223,7 +223,13 @@ pub mod paint {
 
         // Card 0: CPU Temp
         let c0 = ctx.layout.metric_cards[0];
-        draw_card(ctx.dc, c0.to_win32(), ctx.theme.card_bg, ctx.theme.border, rad);
+        draw_card(
+            ctx.dc,
+            c0.to_win32(),
+            ctx.theme.card_bg,
+            ctx.theme.border,
+            rad,
+        );
         let cpu_val = ctx
             .state
             .latest
@@ -245,7 +251,13 @@ pub mod paint {
 
         // Card 1: GPU Temp
         let c1 = ctx.layout.metric_cards[1];
-        draw_card(ctx.dc, c1.to_win32(), ctx.theme.card_bg, ctx.theme.border, rad);
+        draw_card(
+            ctx.dc,
+            c1.to_win32(),
+            ctx.theme.card_bg,
+            ctx.theme.border,
+            rad,
+        );
         let gpu_val = ctx
             .state
             .latest
@@ -267,7 +279,13 @@ pub mod paint {
 
         // Card 2: Target / Combined Temp
         let c2 = ctx.layout.metric_cards[2];
-        draw_card(ctx.dc, c2.to_win32(), ctx.theme.card_bg, ctx.theme.border, rad);
+        draw_card(
+            ctx.dc,
+            c2.to_win32(),
+            ctx.theme.card_bg,
+            ctx.theme.border,
+            rad,
+        );
         let target_val = ctx
             .state
             .latest
@@ -290,7 +308,13 @@ pub mod paint {
 
         // Card 3: Fan Speed + RPM + Progress Bar
         let c3 = ctx.layout.metric_cards[3];
-        draw_card(ctx.dc, c3.to_win32(), ctx.theme.card_bg, ctx.theme.border, rad);
+        draw_card(
+            ctx.dc,
+            c3.to_win32(),
+            ctx.theme.card_bg,
+            ctx.theme.border,
+            rad,
+        );
         let p = s(10);
         let mode_str = friendly_mode(&ctx.state.latest.mode, ctx.state.oem_released);
         draw_text(
@@ -634,7 +658,10 @@ pub mod paint {
         }
 
         // Mode overlay notice if curve is inactive
-        if ctx.state.oem_released || ctx.state.config.manual_enabled || ctx.state.config.control_mode == CONTROL_MODE_TARGET {
+        if ctx.state.oem_released
+            || ctx.state.config.manual_enabled
+            || ctx.state.config.control_mode == CONTROL_MODE_TARGET
+        {
             let note = if ctx.state.oem_released {
                 "原厂 EC 接管中，曲线暂不生效"
             } else if ctx.state.config.manual_enabled {
@@ -834,12 +861,54 @@ pub mod paint {
 
         if hist.len() >= 2 {
             let step = (hist.len() / (plot.width().max(1) as usize)).max(1);
-            draw_series(ctx.dc, plot, hist, start_ms, span_ms, step, ctx.theme.cpu_line, 2, false, |h| h.cpu);
-            draw_series(ctx.dc, plot, hist, start_ms, span_ms, step, ctx.theme.gpu_line, 2, false, |h| h.gpu);
-            draw_series(ctx.dc, plot, hist, start_ms, span_ms, step, ctx.theme.target_line, 1, true, |h| h.target_temp);
-            draw_series(ctx.dc, plot, hist, start_ms, span_ms, step, ctx.theme.fan_line, 2, false, |h| {
-                Some(f64::from(h.speed.clamp(0, 100)))
-            });
+            draw_series(
+                ctx.dc,
+                plot,
+                hist,
+                start_ms,
+                span_ms,
+                step,
+                ctx.theme.cpu_line,
+                2,
+                false,
+                |h| h.cpu,
+            );
+            draw_series(
+                ctx.dc,
+                plot,
+                hist,
+                start_ms,
+                span_ms,
+                step,
+                ctx.theme.gpu_line,
+                2,
+                false,
+                |h| h.gpu,
+            );
+            draw_series(
+                ctx.dc,
+                plot,
+                hist,
+                start_ms,
+                span_ms,
+                step,
+                ctx.theme.target_line,
+                1,
+                true,
+                |h| h.target_temp,
+            );
+            draw_series(
+                ctx.dc,
+                plot,
+                hist,
+                start_ms,
+                span_ms,
+                step,
+                ctx.theme.fan_line,
+                2,
+                false,
+                |h| Some(f64::from(h.speed.clamp(0, 100))),
+            );
         } else {
             draw_text(
                 ctx.dc,
@@ -967,7 +1036,8 @@ pub mod paint {
                     continue;
                 }
                 if let Some(val) = getter(sample) {
-                    let rx = ((sample.time.timestamp_millis() - start_ms) as f64 / (span_ms as f64))
+                    let rx = ((sample.time.timestamp_millis() - start_ms) as f64
+                        / (span_ms as f64))
                         .clamp(0.0, 1.0);
                     let ry = (val / 100.0).clamp(0.0, 1.0);
                     let x = plot.left + (rx * f64::from(plot.width())).round() as i32;
@@ -1058,10 +1128,19 @@ mod tests {
         assert!((t - 65.0).abs() <= 0.3);
         assert!((s - 50.0).abs() <= 1.0);
 
-        let curve = [[40.0, 20.0], [55.0, 40.0], [70.0, 60.0], [80.0, 85.0], [90.0, 100.0]];
+        let curve = [
+            [40.0, 20.0],
+            [55.0, 40.0],
+            [70.0, 60.0],
+            [80.0, 85.0],
+            [90.0, 100.0],
+        ];
         assert_eq!(hit_test_curve_point(canvas, 96, &curve, x, y), None);
         let (px, py) = temp_speed_to_xy(plot, 55.0, 40.0);
-        assert_eq!(hit_test_curve_point(canvas, 96, &curve, px + 2, py - 2), Some(1));
+        assert_eq!(
+            hit_test_curve_point(canvas, 96, &curve, px + 2, py - 2),
+            Some(1)
+        );
 
         let clamped = clamp_dragged_point(&curve, 1, 75.0, 120.0);
         assert_eq!(clamped[0], 69.5);
