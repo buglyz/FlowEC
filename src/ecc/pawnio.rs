@@ -8,7 +8,10 @@ use sha2::{Digest, Sha256};
 /// LpcACPIEC.bin from PawnIO.Modules 0.2.11 (LGPL-2.1).
 pub const MODULE_SHA256: &str = "c38fd116e7aff4d1fdb0a494e296be0a6708e5a22fc72f14587442fb7f8f7906";
 
-/// Discover `LpcACPIEC.bin` next to the executable or working directory.
+/// Embedded copy of `LpcACPIEC.bin` so the compiled binary runs standalone as a single `.exe`.
+pub const EMBEDDED_LPC_ACPI_EC: &[u8] = include_bytes!("../../assets/pawnio/LpcACPIEC.bin");
+
+/// Discover an optional external `LpcACPIEC.bin` override next to the executable or working dir.
 pub fn discover_module_path() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe()
@@ -25,16 +28,34 @@ pub fn discover_module_path() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-pub fn load_verified_module(path: &Path) -> Result<Vec<u8>, String> {
-    let data = std::fs::read(path).map_err(|e| format!("读取 PawnIO 模块失败: {e}"))?;
-    let digest = Sha256::digest(&data);
+pub fn verify_module_bytes(data: &[u8]) -> Result<(), String> {
+    let digest = Sha256::digest(data);
     let hex = encode_hex(&digest);
     if !hex.eq_ignore_ascii_case(MODULE_SHA256) {
         return Err(format!(
             "PawnIO 模块哈希不符: got {hex}, want {MODULE_SHA256}"
         ));
     }
+    Ok(())
+}
+
+pub fn load_verified_module(path: &Path) -> Result<Vec<u8>, String> {
+    let data = std::fs::read(path).map_err(|e| format!("读取 PawnIO 模块失败: {e}"))?;
+    verify_module_bytes(&data)?;
     Ok(data)
+}
+
+/// Load `LpcACPIEC.bin` from an external override path if present, otherwise use the embedded copy.
+pub fn load_default_verified_module() -> Result<(Vec<u8>, String), String> {
+    if let Some(path) = discover_module_path() {
+        let data = load_verified_module(&path)?;
+        return Ok((data, path.display().to_string()));
+    }
+    verify_module_bytes(EMBEDDED_LPC_ACPI_EC)?;
+    Ok((
+        EMBEDDED_LPC_ACPI_EC.to_vec(),
+        "embedded:LpcACPIEC.bin".to_owned(),
+    ))
 }
 
 fn encode_hex(bytes: &[u8]) -> String {
@@ -51,7 +72,6 @@ fn encode_hex(bytes: &[u8]) -> String {
 mod win {
     use std::ffi::c_void;
     use std::os::windows::process::CommandExt;
-    use std::path::Path;
     use std::process::Command;
     use std::sync::Mutex;
     use std::thread;
@@ -106,9 +126,13 @@ mod win {
     unsafe impl Sync for PawnIoDevice {}
 
     impl PawnIoDevice {
-        pub fn open(module_path: &Path) -> Result<Self, String> {
-            let module = load_verified_module(module_path)?;
+        pub fn open_default() -> Result<(Self, String), String> {
+            let (module, source) = load_default_verified_module()?;
+            let dev = Self::open_with_bytes(&module)?;
+            Ok((dev, source))
+        }
 
+        fn open_with_bytes(module: &[u8]) -> Result<Self, String> {
             let handle = match open_pawn_device() {
                 Ok(h) => h,
                 Err(_) => {
@@ -118,7 +142,7 @@ mod win {
                 }
             };
 
-            if let Err(err) = device_io_control(handle, IOCTL_LOAD_BIN, &module, &mut []) {
+            if let Err(err) = device_io_control(handle, IOCTL_LOAD_BIN, module, &mut []) {
                 // SAFETY: Closing freshly opened device handle on initialization error.
                 let _ = unsafe { CloseHandle(handle) };
                 return Err(format!("加载 LpcACPIEC.bin 失败: {err}"));
@@ -423,7 +447,7 @@ pub struct PawnIoDevice;
 
 #[cfg(not(windows))]
 impl PawnIoDevice {
-    pub fn open(_module_path: &Path) -> Result<Self, String> {
+    pub fn open_default() -> Result<(Self, String), String> {
         Err("PawnIO is only supported on Windows".to_owned())
     }
 
@@ -441,5 +465,15 @@ impl PawnIoDevice {
 
     pub fn release_fans(&self) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EMBEDDED_LPC_ACPI_EC, verify_module_bytes};
+
+    #[test]
+    fn embedded_pawnio_module_matches_expected_sha256() {
+        assert_eq!(verify_module_bytes(EMBEDDED_LPC_ACPI_EC), Ok(()));
     }
 }

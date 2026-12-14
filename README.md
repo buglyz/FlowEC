@@ -38,4 +38,4 @@
 
 1. Windows 10 / 11（x64），管理员权限运行。
 2. 已安装 **PawnIO 2.x** 驱动（`winget install namazso.PawnIO`）。
-3. 从 [Releases](https://github.com/buglyz/traffic-monitor-ecc/releases/latest) 下载 `traffic-monitor-ecc-*-windows-x86_64.zip`，解压后保持 `pawnio/LpcACPIEC.bin` 与 `traffic-monitor.exe` 同级目录，直接运行 `traffic-monitor.exe`。
+3. **单文件即点即用**：从 [Releases](https://github.com/buglyz/traffic-monitor-ecc/releases/latest) 直接下载 **`TrafficMonitor-ECC.exe`** 即可双击运行（`LpcACPIEC.bin`、中英文语言包、图标与默认皮肤已全部内嵌至单个 `.exe`，配置自动保存在 `%LOCALAPPDATA%\TrafficMonitorECC` 与 `%LOCALAPPDATA%\FanController`，不在桌面/下载目录产生杂乱文件）。如需额外皮肤包，也可下载便携压缩包。
