@@ -211,8 +211,8 @@ mod win {
         // Populate strategy combobox
         let strats = builtin_strategies();
         let strat_labels: Vec<&str> = strats.iter().map(|s| s.label.as_str()).collect();
-        let strategy_keys: Vec<String> = strats.into_iter().map(|s| s.key).collect();
         combo_reset_and_fill(dlg, IDC_FAN_STRATEGY_COMBO, &strat_labels, 0);
+        let strategy_keys: Vec<String> = strats.into_iter().map(|s| s.key).collect();
 
         // Populate history range combobox
         let state = client.panel_state(5);
