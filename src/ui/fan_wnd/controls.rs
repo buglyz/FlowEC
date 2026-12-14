@@ -82,8 +82,8 @@ pub mod win {
                 create_combo(parent, font, layout.cmb_strategy, IDC_FAN_STRATEGY_CMB);
             let mut strategy_keys = Vec::new();
             for st in builtin_strategies() {
-                combo_add(cmb_strategy, &format!("{} — {}", st.label, st.desc));
-                strategy_keys.push(st.key.to_owned());
+                combo_add(cmb_strategy, &st.label);
+                strategy_keys.push(st.key);
             }
 
             Self {

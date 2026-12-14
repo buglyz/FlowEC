@@ -1055,7 +1055,9 @@ pub mod paint {
                     sample.cpu.map_or_else(|| "--".to_owned(), |v| format!("{v:.0}°C")),
                     sample.gpu.map_or_else(|| "--".to_owned(), |v| format!("{v:.0}°C")),
                     sample.speed.clamp(0, 100),
-                    sample.rpm.map_or_else(String::new, |r| format!("  ({r} RPM)")),
+                    sample
+                        .actual_rpm
+                        .map_or_else(String::new, |r| format!("  ({r} RPM)")),
                 );
                 canvas.draw_text(
                     &tip,
