@@ -27,8 +27,8 @@ mod win {
         ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
         WM_DESTROY, WM_ERASEBKGND, WM_GETFONT, WM_HSCROLL, WM_INITDIALOG, WM_KEYDOWN,
         WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETCURSOR,
-        WM_SETFONT, WM_SHOWWINDOW, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSW, WS_BORDER,
-        WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        WM_SETFONT, WM_SHOWWINDOW, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSW, WS_BORDER, WS_CAPTION,
+        WS_CHILD, WS_EX_CLIENTEDGE, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
     use windows::core::PCWSTR;
 
@@ -264,10 +264,8 @@ mod win {
             let _ = ScreenToClient(capture.parent, &mut top_left);
             let _ = ScreenToClient(capture.parent, &mut bottom_right);
         }
-        let font = HFONT(
-            unsafe { SendMessageW(hwnd, WM_GETFONT, WPARAM(0), LPARAM(0)) }
-                .0 as *mut c_void,
-        );
+        let font =
+            HFONT(unsafe { SendMessageW(hwnd, WM_GETFONT, WPARAM(0), LPARAM(0)) }.0 as *mut c_void);
         capture.controls.push(FanControlLayout {
             hwnd,
             rect: RECT {
@@ -345,8 +343,8 @@ mod win {
                 return Some(next_content_height);
             }
 
-            *scroll_y = ((*scroll_y as f32 * next_scale / layout.scale.max(0.01)).round() as i32)
-                .max(0);
+            *scroll_y =
+                ((*scroll_y as f32 * next_scale / layout.scale.max(0.01)).round() as i32).max(0);
             for control in &layout.controls {
                 let left = (control.rect.left as f32 * next_scale).round() as i32;
                 let top = (control.rect.top as f32 * next_scale).round() as i32 - *scroll_y;
