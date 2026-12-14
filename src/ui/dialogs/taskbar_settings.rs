@@ -9,7 +9,7 @@ mod win {
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, DestroyMenu, GetDlgItem, GetWindowRect, MF_STRING,
         TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY,
-        WM_INITDIALOG, WM_MOUSEWHEEL, WM_VSCROLL,
+        WM_INITDIALOG, WM_MOUSEWHEEL, WM_SHOWWINDOW, WM_SIZE, WM_VSCROLL,
     };
     use windows::core::PCWSTR;
 
@@ -40,8 +40,9 @@ mod win {
     use crate::ui::dialogs::helpers::{
         COL_C0, COL_L1, COL_L2, COL_L3, COL_L4, COL_R1, COL_R2, COL_R3, combo_get_sel,
         combo_reset_and_fill, get_check, get_dlg_i32, get_dlg_text, handle_mousewheel_scroll,
-        handle_vscroll, invalidate_dlg_item, make_static_clickable, replace_color_brush,
-        reposition_text_based_controls, set_check, set_dlg_text, setup_vertical_scroll,
+        handle_vscroll, invalidate_dlg_item, make_static_clickable, measure_dialog_content_height,
+        replace_color_brush, reposition_text_based_controls, set_check, set_dlg_text,
+        sync_vertical_scroll,
     };
     use crate::ui::dialogs::options::{with_draft, with_draft_mut};
     use crate::ui::dialogs::sub_dialogs::{
@@ -49,13 +50,13 @@ mod win {
         show_taskbar_color_dialog, show_win11_taskbar_dialog,
     };
     use crate::win32::{
-        get_window_dpi, pick_color_dialog, pick_font_dialog, secondary_taskbar_handles, to_wide,
+        get_window_dpi, pick_color_dialog, pick_font_dialog, scale_dpi, secondary_taskbar_handles,
+        to_wide,
     };
-
-    const CONTENT_HEIGHT_96DPI: i32 = 820;
 
     struct TabUiState {
         scroll_y: i32,
+        content_h: i32,
         text_brush: HBRUSH,
         back_brush: HBRUSH,
         graph_brush: HBRUSH,
@@ -64,6 +65,7 @@ mod win {
     thread_local! {
         static TAB_UI: RefCell<TabUiState> = RefCell::new(TabUiState {
             scroll_y: 0,
+            content_h: 920,
             text_brush: HBRUSH::default(),
             back_brush: HBRUSH::default(),
             graph_brush: HBRUSH::default(),
@@ -294,7 +296,6 @@ mod win {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> isize {
-        let content_h = (CONTENT_HEIGHT_96DPI * get_window_dpi(hwnd)) / 96;
         match msg {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
@@ -302,22 +303,45 @@ mod win {
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC1);
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC2);
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC3);
-                TAB_UI.with(|u| u.borrow_mut().scroll_y = 0);
-                setup_vertical_scroll(hwnd, content_h);
+                let measured =
+                    measure_dialog_content_height(hwnd, scale_dpi(12, get_window_dpi(hwnd)));
+                TAB_UI.with(|u| {
+                    let mut st = u.borrow_mut();
+                    st.scroll_y = 0;
+                    st.content_h = measured;
+                });
                 with_draft(|d| load_controls(hwnd, &d.cfg));
+                1
+            }
+            WM_SIZE => {
+                TAB_UI.with(|u| {
+                    let mut st = u.borrow_mut();
+                    let h = st.content_h;
+                    sync_vertical_scroll(hwnd, &mut st.scroll_y, h);
+                });
+                1
+            }
+            WM_SHOWWINDOW if wparam.0 != 0 => {
+                TAB_UI.with(|u| {
+                    let mut st = u.borrow_mut();
+                    let h = st.content_h;
+                    sync_vertical_scroll(hwnd, &mut st.scroll_y, h);
+                });
                 1
             }
             WM_VSCROLL => {
                 TAB_UI.with(|u| {
                     let mut st = u.borrow_mut();
-                    handle_vscroll(hwnd, wparam, &mut st.scroll_y, content_h);
+                    let h = st.content_h;
+                    handle_vscroll(hwnd, wparam, &mut st.scroll_y, h);
                 });
                 1
             }
             WM_MOUSEWHEEL => {
                 TAB_UI.with(|u| {
                     let mut st = u.borrow_mut();
-                    handle_mousewheel_scroll(hwnd, wparam, &mut st.scroll_y, content_h);
+                    let h = st.content_h;
+                    handle_mousewheel_scroll(hwnd, wparam, &mut st.scroll_y, h);
                 });
                 1
             }

@@ -20,14 +20,14 @@ mod win {
     use windows::Win32::UI::WindowsAndMessaging::{
         BS_PUSHBUTTON, CBN_SELCHANGE, CreateWindowExW, DefWindowProcW, DestroyWindow,
         DispatchMessageW, EN_KILLFOCUS, ES_AUTOHSCROLL, GetClientRect, GetDlgItem, GetMessageW,
-        GetWindowRect, GetWindowTextW, HMENU, IDC_ARROW, IDC_HAND, KillTimer, LoadCursorW,
-        MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW, PostQuitMessage, RegisterClassW, SW_HIDE,
-        SW_SHOW, SendDlgItemMessageW, SendMessageW, SetCursor, SetForegroundWindow, SetTimer,
-        ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-        WM_DESTROY, WM_ERASEBKGND, WM_GETFONT, WM_HSCROLL, WM_INITDIALOG, WM_KEYDOWN,
+        GetParent, GetWindowRect, GetWindowTextW, HMENU, IDC_ARROW, IDC_HAND, KillTimer,
+        LoadCursorW, MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW, PostQuitMessage, RegisterClassW,
+        SW_HIDE, SW_SHOW, SendDlgItemMessageW, SendMessageW, SetCursor, SetForegroundWindow,
+        SetTimer, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+        WM_COMMAND, WM_DESTROY, WM_ERASEBKGND, WM_GETFONT, WM_HSCROLL, WM_INITDIALOG, WM_KEYDOWN,
         WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETCURSOR,
-        WM_SETFONT, WM_TIMER, WM_VSCROLL, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
-        WS_EX_CLIENTEDGE, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        WM_SETFONT, WM_SHOWWINDOW, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSW, WS_BORDER,
+        WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
     use windows::core::PCWSTR;
 
@@ -54,12 +54,12 @@ mod win {
     };
     use crate::ui::dialogs::helpers::{
         combo_get_sel, combo_reset_and_fill, enable_dlg_item, get_check, get_dlg_text,
-        handle_mousewheel_scroll, handle_vscroll, set_check, set_dlg_text, setup_vertical_scroll,
+        handle_mousewheel_scroll, handle_vscroll, measure_dialog_content_height, set_check,
+        set_dlg_text, sync_vertical_scroll,
     };
     use crate::ui::dialogs::options::with_draft;
     use crate::win32::{current_module, get_window_dpi, scale_dpi, to_wide};
 
-    const FAN_CONTENT_HEIGHT_96DPI: i32 = 815;
     const FAN_REFRESH_TIMER_ID: usize = 77;
     const TBM_GETPOS: u32 = 0x0400; // WM_USER
     const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -114,6 +114,7 @@ mod win {
     thread_local! {
         static FAN_TAB: RefCell<Option<FanTabState>> = const { RefCell::new(None) };
         static FAN_SCROLL_Y: RefCell<i32> = const { RefCell::new(0) };
+        static FAN_CONTENT_H: RefCell<i32> = const { RefCell::new(980) };
     }
 
     pub fn save_fan_tab(dlg: HWND) {
@@ -133,16 +134,26 @@ mod win {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> isize {
-        let content_h = (FAN_CONTENT_HEIGHT_96DPI * get_window_dpi(hwnd)) / 96;
+        let content_h = FAN_CONTENT_H.with(|h| *h.borrow());
         match msg {
             WM_INITDIALOG => {
+                let measured =
+                    measure_dialog_content_height(hwnd, scale_dpi(14, get_window_dpi(hwnd)));
+                FAN_CONTENT_H.with(|h| *h.borrow_mut() = measured);
                 FAN_SCROLL_Y.with(|y| *y.borrow_mut() = 0);
-                setup_vertical_scroll(hwnd, content_h);
                 init_fan_tab(hwnd);
                 // SAFETY: Starting 1-second live telemetry & chart refresh timer.
                 unsafe {
                     let _ = SetTimer(hwnd, FAN_REFRESH_TIMER_ID, 1000, None);
                 }
+                1
+            }
+            WM_SIZE => {
+                FAN_SCROLL_Y.with(|y| sync_vertical_scroll(hwnd, &mut y.borrow_mut(), content_h));
+                1
+            }
+            WM_SHOWWINDOW if wparam.0 != 0 => {
+                FAN_SCROLL_Y.with(|y| sync_vertical_scroll(hwnd, &mut y.borrow_mut(), content_h));
                 1
             }
             WM_TIMER if wparam.0 == FAN_REFRESH_TIMER_ID => {
@@ -880,6 +891,13 @@ mod win {
                 });
                 LRESULT(0)
             }
+            WM_MOUSEWHEEL => {
+                // SAFETY: Forwarding mouse wheel to parent tab dialog for smooth page scrolling.
+                if let Ok(parent) = unsafe { GetParent(hwnd) } {
+                    let _ = unsafe { SendMessageW(parent, WM_MOUSEWHEEL, wparam, lparam) };
+                }
+                LRESULT(0)
+            }
             WM_MOUSELEAVE => {
                 let _ = FAN_TAB.try_with(|c| {
                     if let Ok(mut g) = c.try_borrow_mut()
@@ -970,6 +988,13 @@ mod win {
                         }
                     }
                 });
+                LRESULT(0)
+            }
+            WM_MOUSEWHEEL => {
+                // SAFETY: Forwarding mouse wheel to parent tab dialog for smooth page scrolling.
+                if let Ok(parent) = unsafe { GetParent(hwnd) } {
+                    let _ = unsafe { SendMessageW(parent, WM_MOUSEWHEEL, wparam, lparam) };
+                }
                 LRESULT(0)
             }
             WM_MOUSELEAVE => {

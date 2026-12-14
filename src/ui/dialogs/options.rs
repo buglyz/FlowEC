@@ -15,7 +15,7 @@ mod win {
         CreateDialogParamW, DialogBoxParamW, EndDialog, GWL_STYLE, GetClientRect, GetDlgItem,
         GetWindowLongW, MoveWindow, SW_HIDE, SW_SHOW, SendMessageW, SetWindowLongW, ShowWindow,
         WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_INITDIALOG, WM_MOUSEWHEEL, WM_NOTIFY,
-        WM_VSCROLL, WS_VSCROLL,
+        WM_SHOWWINDOW, WM_SIZE, WM_VSCROLL, WS_VSCROLL,
     };
     use windows::core::{PCWSTR, PWSTR};
 
@@ -61,8 +61,8 @@ mod win {
         COL_C0, COL_L1, COL_L2, COL_L3, COL_L4, COL_R1, COL_R2, COL_R3, combo_get_sel,
         combo_reset_and_fill, get_check, get_dlg_i32, get_dlg_text, handle_mousewheel_scroll,
         handle_vscroll, init_rc_dialog, invalidate_dlg_item, make_static_clickable,
-        replace_color_brush, reposition_text_based_controls, set_check, set_dlg_text,
-        setup_vertical_scroll,
+        measure_dialog_content_height, replace_color_brush, reposition_text_based_controls,
+        set_check, set_dlg_text, sync_vertical_scroll,
     };
     use crate::ui::dialogs::sub_dialogs::{
         show_display_text_dialog, show_main_color_dialog, show_select_connections_dialog,
@@ -70,7 +70,7 @@ mod win {
     use crate::ui::dialogs::taskbar_settings;
     use crate::win32::{
         current_module, get_window_dpi, open_url_or_file, pick_color_dialog, pick_font_dialog,
-        to_wide,
+        scale_dpi, to_wide,
     };
 
     pub struct OptionsDraft {
@@ -88,6 +88,7 @@ mod win {
         static DRAFT: RefCell<Option<OptionsDraft>> = const { RefCell::new(None) };
         static MAIN_TAB_BRUSH: RefCell<HBRUSH> = RefCell::new(HBRUSH::default());
         static GEN_SCROLL_Y: RefCell<i32> = const { RefCell::new(0) };
+        static GEN_CONTENT_H: RefCell<i32> = const { RefCell::new(820) };
     }
 
     pub fn with_draft<R>(f: impl FnOnce(&OptionsDraft) -> R) -> Option<R> {
@@ -282,6 +283,10 @@ mod win {
                 }
                 1
             }
+            WM_SIZE => {
+                layout_options_dialog(hwnd);
+                1
+            }
             WM_NOTIFY => {
                 let nm = unsafe { &*(lparam.0 as *const NMHDR) };
                 if nm.idFrom == usize::from(IDC_TAB1) && nm.code == TCN_SELCHANGE {
@@ -316,6 +321,69 @@ mod win {
                 }
             }
             _ => 0,
+        }
+    }
+
+    fn layout_options_dialog(hwnd: HWND) {
+        let mut rc = RECT::default();
+        // SAFETY: Querying Options dialog client area for dynamic resize layout.
+        if unsafe { GetClientRect(hwnd, &mut rc) }.is_err() {
+            return;
+        }
+        let cw = rc.right - rc.left;
+        let ch = rc.bottom - rc.top;
+        if cw < 200 || ch < 160 {
+            return;
+        }
+        let dpi = get_window_dpi(hwnd);
+        let m = scale_dpi(10, dpi);
+        let bw = scale_dpi(76, dpi);
+        let bh = scale_dpi(24, dpi);
+        let gap = scale_dpi(8, dpi);
+        let btn_y = ch - m - bh;
+        let apply_x = cw - m - bw;
+        let cancel_x = apply_x - gap - bw;
+        let ok_x = cancel_x - gap - bw;
+
+        // SAFETY: Repositioning OK/Cancel/Apply buttons, tab control, and all 4 child tab pages.
+        unsafe {
+            if let Ok(b) = GetDlgItem(hwnd, i32::from(IDOK)) {
+                let _ = MoveWindow(b, ok_x, btn_y, bw, bh, true);
+            }
+            if let Ok(b) = GetDlgItem(hwnd, i32::from(IDCANCEL)) {
+                let _ = MoveWindow(b, cancel_x, btn_y, bw, bh, true);
+            }
+            if let Ok(b) = GetDlgItem(hwnd, i32::from(IDC_APPLY_BUTTON)) {
+                let _ = MoveWindow(b, apply_x, btn_y, bw, bh, true);
+            }
+            if let Ok(tab) = GetDlgItem(hwnd, i32::from(IDC_TAB1)) {
+                let tab_h = (btn_y - m * 2).max(100);
+                let _ = MoveWindow(tab, m, m, (cw - m * 2).max(160), tab_h, true);
+
+                let mut cr = RECT::default();
+                let _ = GetClientRect(tab, &mut cr);
+                let _ = SendMessageW(
+                    tab,
+                    TCM_ADJUSTRECT,
+                    WPARAM(0),
+                    LPARAM((&mut cr as *mut RECT) as isize),
+                );
+                let mut pt = windows::Win32::Foundation::POINT {
+                    x: cr.left,
+                    y: cr.top,
+                };
+                let _ = windows::Win32::Graphics::Gdi::ClientToScreen(tab, &mut pt);
+                let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt);
+                let pw = (cr.right - cr.left).max(100);
+                let ph = (cr.bottom - cr.top).max(100);
+                with_draft(|d| {
+                    for &p in &d.pages {
+                        if !p.0.is_null() {
+                            let _ = MoveWindow(p, pt.x, pt.y, pw, ph, true);
+                        }
+                    }
+                });
+            }
         }
     }
 
@@ -577,7 +645,6 @@ mod win {
     }
 
     // --- Tab 2: IDD_GENERAL_SETTINGS_DIALOG ---
-    const GEN_CONTENT_HEIGHT_96DPI: i32 = 720;
 
     fn load_general_tab(hwnd: HWND, cfg: &AppConfig) {
         let g = &cfg.general;
@@ -726,14 +793,24 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
-        let content_h = (GEN_CONTENT_HEIGHT_96DPI * get_window_dpi(hwnd)) / 96;
+        let content_h = GEN_CONTENT_H.with(|h| *h.borrow());
         match msg {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
                 reposition_general_controls(hwnd);
+                let measured =
+                    measure_dialog_content_height(hwnd, scale_dpi(12, get_window_dpi(hwnd)));
+                GEN_CONTENT_H.with(|h| *h.borrow_mut() = measured);
                 GEN_SCROLL_Y.with(|y| *y.borrow_mut() = 0);
-                setup_vertical_scroll(hwnd, content_h);
                 with_draft(|d| load_general_tab(hwnd, &d.cfg));
+                1
+            }
+            WM_SIZE => {
+                GEN_SCROLL_Y.with(|y| sync_vertical_scroll(hwnd, &mut y.borrow_mut(), content_h));
+                1
+            }
+            WM_SHOWWINDOW if wparam.0 != 0 => {
+                GEN_SCROLL_Y.with(|y| sync_vertical_scroll(hwnd, &mut y.borrow_mut(), content_h));
                 1
             }
             WM_VSCROLL => {

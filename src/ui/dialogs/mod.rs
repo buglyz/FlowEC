@@ -12,17 +12,21 @@ pub mod taskbar_settings;
 #[allow(dead_code)]
 pub mod helpers {
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, HBRUSH, InvalidateRect};
+    use windows::Win32::Graphics::Gdi::{
+        CreateSolidBrush, DeleteObject, HBRUSH, InvalidateRect, UpdateWindow,
+    };
     use windows::Win32::UI::Controls::{
-        LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCOLUMNW, LVIF_TEXT, LVITEMW,
-        LVM_DELETEALLITEMS, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE,
-        LVM_SETITEMTEXTW, LVS_EX_FULLROWSELECT, LVS_EX_GRIDLINES, SetScrollInfo,
+        GetScrollInfo, LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCOLUMNW, LVIF_TEXT,
+        LVITEMW, LVM_DELETEALLITEMS, LVM_INSERTCOLUMNW, LVM_INSERTITEMW,
+        LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW, LVS_EX_FULLROWSELECT, LVS_EX_GRIDLINES,
+        SetScrollInfo,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         BM_GETCHECK, BM_SETCHECK, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL,
         GetClientRect, GetDlgItem, GetWindowTextW, ICON_BIG, ICON_SMALL, SB_LINEDOWN, SB_LINEUP,
         SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT, SCROLLINFO, SIF_ALL,
-        SIF_POS, ScrollWindow, SendDlgItemMessageW, SendMessageW, SetWindowTextW, WM_SETICON,
+        SIF_POS, SIF_TRACKPOS, ScrollWindow, SendDlgItemMessageW, SendMessageW, SetWindowTextW,
+        WM_SETICON,
     };
     use windows::core::PWSTR;
 
@@ -217,23 +221,47 @@ pub mod helpers {
         }
     }
 
-    /// Enable vertical scrolling on tall child tab dialogs (`IDD_TASKBAR_SETTINGS_DIALOG` / `IDD_GENERAL_SETTINGS_DIALOG`).
+    /// Measure the exact pixel height of an RC dialog template during `WM_INITDIALOG`
+    /// (before the parent tab control shrinks it via `MoveWindow`).
+    pub fn measure_dialog_content_height(hwnd: HWND, pad_px: i32) -> i32 {
+        let mut rc = RECT::default();
+        // SAFETY: Querying initial unclipped RC dialog template height.
+        let _ = unsafe { GetClientRect(hwnd, &mut rc) };
+        (rc.bottom - rc.top).max(1) + pad_px.max(0)
+    }
+
+    /// Enable or refresh vertical scrolling on tall child tab dialogs.
     pub fn setup_vertical_scroll(hwnd: HWND, content_height: i32) {
+        let mut pos = 0;
+        sync_vertical_scroll(hwnd, &mut pos, content_height);
+    }
+
+    /// Recompute scrollbar range/page on `WM_SIZE` or `WM_SHOWWINDOW` while preserving `current_pos`.
+    pub fn sync_vertical_scroll(hwnd: HWND, current_pos: &mut i32, content_height: i32) {
         let mut rc = RECT::default();
         // SAFETY: Querying visible client area height.
         let _ = unsafe { GetClientRect(hwnd, &mut rc) };
         let page = (rc.bottom - rc.top).max(1);
-        let max_v = content_height.max(page);
+        let max_pos = (content_height - page).max(0);
+        let clamped = (*current_pos).clamp(0, max_pos);
+        if clamped != *current_pos {
+            let dy = *current_pos - clamped;
+            *current_pos = clamped;
+            // SAFETY: Shifting child controls back into valid scroll range on resize.
+            unsafe {
+                let _ = ScrollWindow(hwnd, 0, dy, None, None);
+            }
+        }
         let si = SCROLLINFO {
             cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
             fMask: SIF_ALL,
             nMin: 0,
-            nMax: max_v,
+            nMax: (content_height.max(page) - 1).max(0),
             nPage: page as u32,
-            nPos: 0,
+            nPos: *current_pos,
             ..Default::default()
         };
-        // SAFETY: Configuring vertical scroll range.
+        // SAFETY: Updating vertical scrollbar range, page size, and thumb position.
         unsafe {
             SetScrollInfo(hwnd, SB_VERT, &si, true);
         }
@@ -246,14 +274,24 @@ pub mod helpers {
         let page = (rc.bottom - rc.top).max(1);
         let max_pos = (content_height - page).max(0);
         let code = (wparam.0 & 0xFFFF) as u32;
-        let thumb = ((wparam.0 >> 16) & 0xFFFF) as i16 as i32;
         let new_pos = match code {
             x if x == SB_LINEUP.0 as u32 => (*current_pos - 24).max(0),
             x if x == SB_LINEDOWN.0 as u32 => (*current_pos + 24).min(max_pos),
             x if x == SB_PAGEUP.0 as u32 => (*current_pos - page).max(0),
             x if x == SB_PAGEDOWN.0 as u32 => (*current_pos + page).min(max_pos),
             x if x == SB_THUMBTRACK.0 as u32 || x == SB_THUMBPOSITION.0 as u32 => {
-                thumb.clamp(0, max_pos)
+                let mut si = SCROLLINFO {
+                    cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+                    fMask: SIF_TRACKPOS,
+                    ..Default::default()
+                };
+                // SAFETY: Reading live 32-bit scrollbar thumb track position.
+                let track = if unsafe { GetScrollInfo(hwnd, SB_VERT, &mut si) }.is_ok() {
+                    si.nTrackPos
+                } else {
+                    ((wparam.0 >> 16) & 0xFFFF) as i16 as i32
+                };
+                track.clamp(0, max_pos)
             }
             _ => return,
         };
@@ -272,7 +310,7 @@ pub mod helpers {
         let page = (rc.bottom - rc.top).max(1);
         let max_pos = (content_height - page).max(0);
         let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
-        let step = if delta > 0 { -40 } else { 40 };
+        let step = if delta > 0 { -48 } else { 48 };
         let new_pos = (*current_pos + step).clamp(0, max_pos);
         apply_scroll_pos(hwnd, current_pos, new_pos);
     }
@@ -289,10 +327,11 @@ pub mod helpers {
             nPos: new_pos,
             ..Default::default()
         };
-        // SAFETY: Scrolling child controls smoothly and updating thumb.
+        // SAFETY: Scrolling child controls smoothly and updating thumb immediately.
         unsafe {
             SetScrollInfo(hwnd, SB_VERT, &si, true);
             let _ = ScrollWindow(hwnd, 0, dy, None, None);
+            let _ = UpdateWindow(hwnd);
         }
     }
 
