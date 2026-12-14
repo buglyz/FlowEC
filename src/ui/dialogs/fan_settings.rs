@@ -150,8 +150,7 @@ mod win {
                 1
             }
             WM_VSCROLL => {
-                FAN_SCROLL_Y
-                    .with(|y| handle_vscroll(hwnd, wparam, &mut y.borrow_mut(), content_h));
+                FAN_SCROLL_Y.with(|y| handle_vscroll(hwnd, wparam, &mut y.borrow_mut(), content_h));
                 1
             }
             WM_MOUSEWHEEL => {
@@ -395,13 +394,21 @@ mod win {
         enable_dlg_item(dlg, IDC_FAN_TARGET_TEMP_EDIT, is_target);
         enable_dlg_item(dlg, IDC_FAN_TARGET_HYST_EDIT, is_target);
         enable_dlg_item(dlg, IDC_FAN_TARGET_KP_EDIT, is_target);
-        set_edit_if_unfocused(dlg, IDC_FAN_TARGET_TEMP_EDIT, &format!("{:.0}", cfg.target_temp));
+        set_edit_if_unfocused(
+            dlg,
+            IDC_FAN_TARGET_TEMP_EDIT,
+            &format!("{:.0}", cfg.target_temp),
+        );
         set_edit_if_unfocused(
             dlg,
             IDC_FAN_TARGET_HYST_EDIT,
             &format!("{:.1}", cfg.target_hysteresis),
         );
-        set_edit_if_unfocused(dlg, IDC_FAN_TARGET_KP_EDIT, &format!("{:.1}", cfg.target_kp));
+        set_edit_if_unfocused(
+            dlg,
+            IDC_FAN_TARGET_KP_EDIT,
+            &format!("{:.1}", cfg.target_kp),
+        );
 
         // 5-point curve edits
         for i in 0..CURVE_POINTS {
@@ -641,14 +648,19 @@ mod win {
 
     fn handle_preset_add_modal(dlg: HWND) {
         let client = FAN_TAB
-            .try_with(|c| c.try_borrow().ok().and_then(|g| g.as_ref().map(|s| s.client.clone())))
+            .try_with(|c| {
+                c.try_borrow()
+                    .ok()
+                    .and_then(|g| g.as_ref().map(|s| s.client.clone()))
+            })
             .ok()
             .flatten();
         let Some(client) = client else {
             return;
         };
         // SAFETY: Querying parent dialog's exact native HFONT so the prompt matches seamlessly.
-        let font = HFONT(unsafe { SendMessageW(dlg, WM_GETFONT, WPARAM(0), LPARAM(0)) }.0 as *mut c_void);
+        let font =
+            HFONT(unsafe { SendMessageW(dlg, WM_GETFONT, WPARAM(0), LPARAM(0)) }.0 as *mut c_void);
         if let Some(name) = prompt_new_preset_name(dlg, font, get_window_dpi(dlg)) {
             let _ = client.add_preset(&name);
             let _ = FAN_TAB.try_with(|c| {
@@ -663,7 +675,11 @@ mod win {
 
     fn handle_preset_aux_modal(dlg: HWND) {
         let client = FAN_TAB
-            .try_with(|c| c.try_borrow().ok().and_then(|g| g.as_ref().map(|s| s.client.clone())))
+            .try_with(|c| {
+                c.try_borrow()
+                    .ok()
+                    .and_then(|g| g.as_ref().map(|s| s.client.clone()))
+            })
             .ok()
             .flatten();
         let Some(client) = client else {

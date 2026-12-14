@@ -161,8 +161,7 @@ pub mod render {
                 if mem_dc.is_invalid() {
                     return None;
                 }
-                let Ok(bitmap) =
-                    CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+                let Ok(bitmap) = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
                 else {
                     let _ = DeleteDC(mem_dc);
                     return None;
@@ -602,9 +601,21 @@ pub mod render {
         for (name, col, dashed) in items {
             let mid = (s(4) + leg_h / 2) as f32;
             if dashed {
-                canvas.draw_dashed((lx as f32, mid), ((lx + s(12)) as f32, mid), f(1.8), col, 255);
+                canvas.draw_dashed(
+                    (lx as f32, mid),
+                    ((lx + s(12)) as f32, mid),
+                    f(1.8),
+                    col,
+                    255,
+                );
             } else {
-                canvas.draw_line((lx as f32, mid), ((lx + s(12)) as f32, mid), f(1.8), col, 255);
+                canvas.draw_line(
+                    (lx as f32, mid),
+                    ((lx + s(12)) as f32, mid),
+                    f(1.8),
+                    col,
+                    255,
+                );
             }
             lx += s(15);
             let tw = s(36);
@@ -695,14 +706,50 @@ pub mod render {
         }
 
         let lw = f(1.7);
-        draw_series(&mut canvas, plot, hist, start_ms, span_ms, COL_CPU, lw, false, |sp| sp.cpu);
-        draw_series(&mut canvas, plot, hist, start_ms, span_ms, COL_GPU, lw, false, |sp| sp.gpu);
-        draw_series(&mut canvas, plot, hist, start_ms, span_ms, COL_TARGET, f(1.4), true, |sp| {
-            sp.target_temp
-        });
-        draw_series(&mut canvas, plot, hist, start_ms, span_ms, COL_FAN, lw, false, |sp| {
-            Some(f64::from(sp.speed.clamp(0, 100)))
-        });
+        draw_series(
+            &mut canvas,
+            plot,
+            hist,
+            start_ms,
+            span_ms,
+            COL_CPU,
+            lw,
+            false,
+            |sp| sp.cpu,
+        );
+        draw_series(
+            &mut canvas,
+            plot,
+            hist,
+            start_ms,
+            span_ms,
+            COL_GPU,
+            lw,
+            false,
+            |sp| sp.gpu,
+        );
+        draw_series(
+            &mut canvas,
+            plot,
+            hist,
+            start_ms,
+            span_ms,
+            COL_TARGET,
+            f(1.4),
+            true,
+            |sp| sp.target_temp,
+        );
+        draw_series(
+            &mut canvas,
+            plot,
+            hist,
+            start_ms,
+            span_ms,
+            COL_FAN,
+            lw,
+            false,
+            |sp| Some(f64::from(sp.speed.clamp(0, 100))),
+        );
 
         if let Some(hx) = hover_x
             && hx >= plot.left
