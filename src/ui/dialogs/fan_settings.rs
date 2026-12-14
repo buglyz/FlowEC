@@ -9,8 +9,8 @@ mod win {
     use chrono::Local;
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, COLOR_BTNFACE, CreateFontIndirectW, DeleteObject, EndPaint, HBRUSH, HGDIOBJ,
-        HFONT, InvalidateRect, LOGFONTW, PAINTSTRUCT, ScreenToClient,
+        BeginPaint, COLOR_BTNFACE, CreateFontIndirectW, DeleteObject, EndPaint, GetObjectW, HBRUSH,
+        HFONT, HGDIOBJ, InvalidateRect, LOGFONTW, PAINTSTRUCT, ScreenToClient,
     };
     use windows::Win32::UI::Controls::{TBM_SETPOS, TBM_SETRANGE};
     use windows::Win32::UI::Input::KeyboardAndMouse::{

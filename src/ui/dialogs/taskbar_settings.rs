@@ -342,7 +342,8 @@ mod win {
             }
             WM_MOUSEWHEEL => {
                 TAB_UI.with(|u| {
-                    let mut st = u.borrow_mut();
+                    let mut guard = u.borrow_mut();
+                    let st = &mut *guard;
                     let h = st.content_h;
                     handle_mousewheel_scroll(
                         hwnd,
