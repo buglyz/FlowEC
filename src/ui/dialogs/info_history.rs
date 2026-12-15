@@ -43,6 +43,7 @@ mod win {
         combo_get_sel, combo_reset_and_fill, init_rc_dialog, lv_add_row, lv_clear, lv_init_columns,
         make_static_clickable, set_dlg_text,
     };
+    use crate::ui::dialogs::modern_chrome::{handle_warm_ctlcolor, style_dialog_children};
     use crate::ui::render::{
         create_font_from_info, delete_font, draw_dc_rect_border, draw_dc_text, fill_dc_rect,
     };
@@ -102,6 +103,9 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -269,6 +273,9 @@ mod win {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -390,9 +397,13 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
+                style_dialog_children(hwnd, &[]);
                 combo_reset_and_fill(
                     hwnd,
                     IDC_VIEW_TYPE_COMBO,
@@ -466,9 +477,13 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
+                style_dialog_children(hwnd, &[]);
                 let today = Local::now().date_naive();
                 let cur_y = today.year();
                 let years: Vec<String> = ((cur_y - 5)..=cur_y).map(|y| y.to_string()).collect();
@@ -674,6 +689,9 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);

@@ -29,6 +29,30 @@ impl EccClient {
         let cfg = self.shared.config_snapshot();
         let latest = self.shared.latest_snapshot();
         let (cpu_rpm, gpu_rpm) = self.shared.rpms_snapshot();
+        let ordered_presets = cfg.ordered_presets();
+        let preset_speed_ranges = ordered_presets
+            .iter()
+            .map(|(k, _)| {
+                cfg.presets
+                    .get(k)
+                    .map(|p| {
+                        let min_s = p
+                            .curve
+                            .iter()
+                            .map(|pt| pt[1].round() as i32)
+                            .min()
+                            .unwrap_or(0);
+                        let max_s = p
+                            .curve
+                            .iter()
+                            .map(|pt| pt[1].round() as i32)
+                            .max()
+                            .unwrap_or(100);
+                        (min_s.clamp(0, 100), max_s.clamp(0, 100))
+                    })
+                    .unwrap_or((0, 100))
+            })
+            .collect();
         FanUiSnapshot {
             speed_percent: latest.speed,
             cpu_rpm,
@@ -38,12 +62,14 @@ impl EccClient {
             active_preset_key: cfg.active_preset.clone(),
             active_preset_label: cfg.active_preset_label(),
             control_mode: cfg.control_mode.clone(),
+            target_temp: cfg.target_temp,
             manual_enabled: cfg.manual_enabled,
             manual_speed: cfg.manual_speed,
             oem_released: self.shared.is_oem_released(),
             hardware_ready: self.shared.is_hardware_ready(),
             hardware_error: self.shared.hardware_error(),
-            presets: cfg.ordered_presets(),
+            presets: ordered_presets,
+            preset_speed_ranges,
         }
     }
 

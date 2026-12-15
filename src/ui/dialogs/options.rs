@@ -5,19 +5,20 @@
 mod win {
     use std::cell::RefCell;
 
-    use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{DeleteObject, HBRUSH};
-    use windows::Win32::UI::Controls::{
-        NMHDR, TCIF_TEXT, TCITEMW, TCM_ADJUSTRECT, TCM_GETCURSEL, TCM_INSERTITEMW, TCM_SETCURSEL,
-        TCN_SELCHANGE,
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        BeginPaint, CreatePen, DeleteObject, EndPaint, HBRUSH, LineTo, MoveToEx, PAINTSTRUCT,
+        PS_SOLID, SelectObject,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateDialogParamW, DialogBoxParamW, EndDialog, GWL_STYLE, GetClientRect, GetDlgItem,
-        GetWindowLongW, GetWindowRect, MINMAXINFO, MoveWindow, SW_HIDE, SW_SHOW, SendMessageW,
-        SetWindowLongW, ShowWindow, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_GETMINMAXINFO,
-        WM_INITDIALOG, WM_MOUSEWHEEL, WM_NOTIFY, WM_SHOWWINDOW, WM_SIZE, WM_VSCROLL, WS_VSCROLL,
+        GetWindowLongW, GetWindowRect, MINMAXINFO, MoveWindow, SW_HIDE, SW_SHOW, SWP_NOMOVE,
+        SWP_NOZORDER, SetWindowLongW, SetWindowPos, ShowWindow, WM_COMMAND, WM_CTLCOLORBTN,
+        WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY,
+        WM_ERASEBKGND, WM_GETMINMAXINFO, WM_INITDIALOG, WM_MOUSEWHEEL, WM_PAINT, WM_SHOWWINDOW,
+        WM_SIZE, WM_VSCROLL, WS_VSCROLL,
     };
-    use windows::core::{PCWSTR, PWSTR};
+    use windows::core::PCWSTR;
 
     use crate::config::{
         AppConfig, DoubleClickAction, HI_CPU, HI_GPU, HI_HDD, HI_MBD, MemoryDisplayMode,
@@ -64,14 +65,21 @@ mod win {
         measure_dialog_content_height, replace_color_brush, reposition_text_based_controls,
         set_check, set_dlg_text, sync_vertical_scroll,
     };
+    use crate::ui::dialogs::modern_chrome::{
+        WM_SIDEBAR_SELECT, create_options_sidebar, handle_warm_ctlcolor, set_sidebar_active,
+        style_dialog_children,
+    };
     use crate::ui::dialogs::sub_dialogs::{
         show_display_text_dialog, show_main_color_dialog, show_select_connections_dialog,
     };
     use crate::ui::dialogs::taskbar_settings;
+    use crate::ui::theme::BORDER_SUBTLE;
     use crate::win32::{
         current_module, get_window_dpi, open_url_or_file, pick_color_dialog, pick_font_dialog,
-        scale_dpi, to_wide,
+        scale_dpi,
     };
+
+    const SIDEBAR_WIDTH_96: i32 = 160;
 
     pub struct OptionsDraft {
         pub cfg: AppConfig,
@@ -82,6 +90,7 @@ mod win {
         pub adapter_names: Vec<String>,
         pub applied: bool,
         pub pages: [HWND; 4],
+        pub sidebar: HWND,
     }
 
     thread_local! {
@@ -123,6 +132,7 @@ mod win {
                 adapter_names: adapter_names.to_vec(),
                 applied: false,
                 pages: [HWND::default(); 4],
+                sidebar: HWND::default(),
             });
         });
 
@@ -159,141 +169,109 @@ mod win {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
                 if let Ok(tab) = unsafe { GetDlgItem(hwnd, i32::from(IDC_TAB1)) } {
-                    let titles = [
-                        load_text("IDS_MAIN_WINDOW_SETTINGS"),
-                        load_text("IDS_TASKBAR_WINDOW_SETTINGS"),
-                        load_text("IDS_GENERAL_SETTINGS"),
-                        "风扇控制".to_owned(),
-                    ];
-                    for (i, t) in titles.iter().enumerate() {
-                        let mut w = to_wide(t);
-                        let item = TCITEMW {
-                            mask: TCIF_TEXT,
-                            pszText: PWSTR(w.as_mut_ptr()),
-                            ..Default::default()
-                        };
-                        // SAFETY: Inserting tab item into SysTabControl32.
-                        let _ = unsafe {
-                            SendMessageW(
-                                tab,
-                                TCM_INSERTITEMW,
-                                WPARAM(i),
-                                LPARAM((&item as *const TCITEMW) as isize),
-                            )
-                        };
-                    }
-
-                    // Create the 4 child RC dialogs inside `IDC_TAB1`
-                    let hinst = current_module();
-                    let p0 = unsafe {
-                        CreateDialogParamW(
-                            hinst,
-                            PCWSTR(usize::from(IDD_MAIN_WND_SETTINGS_DIALOG) as *const u16),
-                            hwnd,
-                            Some(main_tab_proc),
-                            LPARAM(0),
-                        )
-                    }
-                    .unwrap_or_default();
-                    let p1 = unsafe {
-                        CreateDialogParamW(
-                            hinst,
-                            PCWSTR(usize::from(IDD_TASKBAR_SETTINGS_DIALOG) as *const u16),
-                            hwnd,
-                            Some(taskbar_settings::taskbar_tab_proc),
-                            LPARAM(0),
-                        )
-                    }
-                    .unwrap_or_default();
-                    let p2 = unsafe {
-                        CreateDialogParamW(
-                            hinst,
-                            PCWSTR(usize::from(IDD_GENERAL_SETTINGS_DIALOG) as *const u16),
-                            hwnd,
-                            Some(general_tab_proc),
-                            LPARAM(0),
-                        )
-                    }
-                    .unwrap_or_default();
-                    let p3 = unsafe {
-                        CreateDialogParamW(
-                            hinst,
-                            PCWSTR(usize::from(IDD_FAN_SETTINGS_DIALOG) as *const u16),
-                            hwnd,
-                            Some(fan_settings::fan_tab_proc),
-                            LPARAM(0),
-                        )
-                    }
-                    .unwrap_or_default();
-
-                    if !p3.0.is_null() {
-                        let mut page_rect = RECT::default();
-                        // SAFETY: Capturing the fan template width before the parent resizes it.
-                        if unsafe { GetClientRect(p3, &mut page_rect) }.is_ok() {
-                            OPTIONS_BASE_PAGE_WIDTH.with(|width| {
-                                *width.borrow_mut() = page_rect.right - page_rect.left;
-                            });
-                        }
-                    }
-
-                    // Enable vertical scrollbar on tall tabs (Taskbar, General & Fan Control)
-                    for p in [p1, p2, p3] {
-                        if !p.0.is_null() {
-                            // SAFETY: Adding WS_VSCROLL to child tab dialog.
-                            unsafe {
-                                let st = GetWindowLongW(p, GWL_STYLE) as u32;
-                                SetWindowLongW(p, GWL_STYLE, (st | WS_VSCROLL.0) as i32);
-                            }
-                        }
-                    }
-
-                    // Compute interior tab display area in parent coordinates
-                    unsafe {
-                        let mut cr = RECT::default();
-                        let _ = GetClientRect(tab, &mut cr);
-                        let _ = SendMessageW(
-                            tab,
-                            TCM_ADJUSTRECT,
-                            WPARAM(0),
-                            LPARAM((&mut cr as *mut RECT) as isize),
-                        );
-                        let mut pt = windows::Win32::Foundation::POINT {
-                            x: cr.left,
-                            y: cr.top,
-                        };
-                        let _ = windows::Win32::Graphics::Gdi::ClientToScreen(tab, &mut pt);
-                        let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt);
-                        let rel = RECT {
-                            left: pt.x,
-                            top: pt.y,
-                            right: pt.x + (cr.right - cr.left),
-                            bottom: pt.y + (cr.bottom - cr.top),
-                        };
-                        for p in [p0, p1, p2, p3] {
-                            if !p.0.is_null() {
-                                let _ = MoveWindow(
-                                    p,
-                                    rel.left,
-                                    rel.top,
-                                    (rel.right - rel.left).max(100),
-                                    (rel.bottom - rel.top).max(100),
-                                    false,
-                                );
-                            }
-                        }
-                    }
-
-                    let init_tab = with_draft_mut(|d| {
-                        d.pages = [p0, p1, p2, p3];
-                        d.initial_tab
-                    })
-                    .unwrap_or(0);
-
-                    unsafe {
-                        let _ = SendMessageW(tab, TCM_SETCURSEL, WPARAM(init_tab), LPARAM(0));
-                    }
-                    switch_visible_page(init_tab);
+                    // Hide legacy top tab strip; replaced by Warm Paper left navigation sidebar.
+                    let _ = unsafe { ShowWindow(tab, SW_HIDE) };
                 }
+
+                let titles = vec![
+                    load_text("IDS_MAIN_WINDOW_SETTINGS"),
+                    load_text("IDS_TASKBAR_WINDOW_SETTINGS"),
+                    load_text("IDS_GENERAL_SETTINGS"),
+                    "风扇控制".to_owned(),
+                ];
+
+                let hinst = current_module();
+                let p0 = unsafe {
+                    CreateDialogParamW(
+                        hinst,
+                        PCWSTR(usize::from(IDD_MAIN_WND_SETTINGS_DIALOG) as *const u16),
+                        hwnd,
+                        Some(main_tab_proc),
+                        LPARAM(0),
+                    )
+                }
+                .unwrap_or_default();
+                let p1 = unsafe {
+                    CreateDialogParamW(
+                        hinst,
+                        PCWSTR(usize::from(IDD_TASKBAR_SETTINGS_DIALOG) as *const u16),
+                        hwnd,
+                        Some(taskbar_settings::taskbar_tab_proc),
+                        LPARAM(0),
+                    )
+                }
+                .unwrap_or_default();
+                let p2 = unsafe {
+                    CreateDialogParamW(
+                        hinst,
+                        PCWSTR(usize::from(IDD_GENERAL_SETTINGS_DIALOG) as *const u16),
+                        hwnd,
+                        Some(general_tab_proc),
+                        LPARAM(0),
+                    )
+                }
+                .unwrap_or_default();
+                let p3 = unsafe {
+                    CreateDialogParamW(
+                        hinst,
+                        PCWSTR(usize::from(IDD_FAN_SETTINGS_DIALOG) as *const u16),
+                        hwnd,
+                        Some(fan_settings::fan_tab_proc),
+                        LPARAM(0),
+                    )
+                }
+                .unwrap_or_default();
+
+                if !p3.0.is_null() {
+                    let mut page_rect = RECT::default();
+                    // SAFETY: Capturing the fan template width before the parent resizes it.
+                    if unsafe { GetClientRect(p3, &mut page_rect) }.is_ok() {
+                        OPTIONS_BASE_PAGE_WIDTH.with(|width| {
+                            *width.borrow_mut() = page_rect.right - page_rect.left;
+                        });
+                    }
+                }
+
+                // Enable vertical scrollbar on tall tabs (Taskbar, General & Fan Control)
+                for p in [p1, p2, p3] {
+                    if !p.0.is_null() {
+                        // SAFETY: Adding WS_VSCROLL to child tab dialog.
+                        unsafe {
+                            let st = GetWindowLongW(p, GWL_STYLE) as u32;
+                            SetWindowLongW(p, GWL_STYLE, (st | WS_VSCROLL.0) as i32);
+                        }
+                    }
+                }
+
+                let init_tab = with_draft(|d| d.initial_tab).unwrap_or(0);
+                let sidebar = create_options_sidebar(hwnd, titles, init_tab);
+                with_draft_mut(|d| {
+                    d.pages = [p0, p1, p2, p3];
+                    d.sidebar = sidebar;
+                });
+
+                // Widen the dialog to comfortably host the left navigation rail + full tab content.
+                let dpi = get_window_dpi(hwnd);
+                let sidebar_w = scale_dpi(SIDEBAR_WIDTH_96, dpi);
+                let mut wr = RECT::default();
+                if unsafe { GetWindowRect(hwnd, &mut wr) }.is_ok() {
+                    let new_w = (wr.right - wr.left) + sidebar_w;
+                    let new_h = (wr.bottom - wr.top).max(scale_dpi(540, dpi));
+                    let _ = unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            HWND::default(),
+                            0,
+                            0,
+                            new_w,
+                            new_h,
+                            SWP_NOMOVE | SWP_NOZORDER,
+                        )
+                    };
+                }
+
+                layout_options_dialog(hwnd);
+                switch_visible_page(init_tab);
                 1
             }
             WM_SIZE => {
@@ -304,17 +282,18 @@ mod win {
                 set_options_minimum_size(hwnd, lparam);
                 0
             }
-            WM_NOTIFY => {
-                let nm = unsafe { &*(lparam.0 as *const NMHDR) };
-                if nm.idFrom == usize::from(IDC_TAB1) && nm.code == TCN_SELCHANGE {
-                    let sel =
-                        unsafe { SendMessageW(nm.hwndFrom, TCM_GETCURSEL, WPARAM(0), LPARAM(0)) }
-                            .0
-                            .max(0) as usize;
-                    switch_visible_page(sel);
-                    return 1;
-                }
-                0
+            WM_SIDEBAR_SELECT => {
+                let sel = wparam.0.min(3);
+                switch_visible_page(sel);
+                1
+            }
+            WM_PAINT => {
+                paint_options_footer_divider(hwnd);
+                1
+            }
+            WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN
+            | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+                handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
             }
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
@@ -341,6 +320,29 @@ mod win {
         }
     }
 
+    fn paint_options_footer_divider(hwnd: HWND) {
+        let mut ps = PAINTSTRUCT::default();
+        let mut rc = RECT::default();
+        // SAFETY: Drawing a subtle 1px warm divider between content pages and bottom button bar.
+        unsafe {
+            let dc = BeginPaint(hwnd, &mut ps);
+            if GetClientRect(hwnd, &mut rc).is_ok() {
+                let dpi = get_window_dpi(hwnd);
+                let sidebar_w = scale_dpi(SIDEBAR_WIDTH_96, dpi);
+                let m = scale_dpi(12, dpi);
+                let bh = scale_dpi(28, dpi);
+                let div_y = (rc.bottom - m * 2 - bh).max(0);
+                let pen = CreatePen(PS_SOLID, 1, COLORREF(BORDER_SUBTLE));
+                let old = SelectObject(dc, pen);
+                let _ = MoveToEx(dc, sidebar_w, div_y, None);
+                let _ = LineTo(dc, rc.right, div_y);
+                SelectObject(dc, old);
+                let _ = DeleteObject(pen);
+            }
+            let _ = EndPaint(hwnd, &ps);
+        }
+    }
+
     fn layout_options_dialog(hwnd: HWND) {
         let mut rc = RECT::default();
         // SAFETY: Querying Options dialog client area for dynamic resize layout.
@@ -354,16 +356,18 @@ mod win {
         if cw < min_width || ch < min_height {
             return;
         }
-        let m = scale_dpi(10, dpi);
+        let sidebar_w = scale_dpi(SIDEBAR_WIDTH_96, dpi);
+        let m = scale_dpi(12, dpi);
         let gap = scale_dpi(8, dpi);
-        let bw = options_button_width(cw, dpi);
-        let bh = scale_dpi(24, dpi);
+        let content_cw = (cw - sidebar_w).max(160);
+        let bw = options_button_width(content_cw, dpi);
+        let bh = scale_dpi(28, dpi);
         let btn_y = ch - m - bh;
         let apply_x = cw - m - bw;
         let cancel_x = apply_x - gap - bw;
         let ok_x = cancel_x - gap - bw;
 
-        // SAFETY: Repositioning OK/Cancel/Apply buttons, tab control, and all 4 child tab pages.
+        // SAFETY: Repositioning left sidebar, OK/Cancel/Apply buttons, and all 4 child tab pages.
         unsafe {
             if let Ok(b) = GetDlgItem(hwnd, i32::from(IDOK)) {
                 let _ = MoveWindow(b, ok_x, btn_y, bw, bh, true);
@@ -374,49 +378,36 @@ mod win {
             if let Ok(b) = GetDlgItem(hwnd, i32::from(IDC_APPLY_BUTTON)) {
                 let _ = MoveWindow(b, apply_x, btn_y, bw, bh, true);
             }
-            if let Ok(tab) = GetDlgItem(hwnd, i32::from(IDC_TAB1)) {
-                let tab_h = (btn_y - m * 2).max(100);
-                let _ = MoveWindow(tab, m, m, (cw - m * 2).max(160), tab_h, true);
-
-                let mut cr = RECT::default();
-                let _ = GetClientRect(tab, &mut cr);
-                let _ = SendMessageW(
-                    tab,
-                    TCM_ADJUSTRECT,
-                    WPARAM(0),
-                    LPARAM((&mut cr as *mut RECT) as isize),
-                );
-                let mut pt = windows::Win32::Foundation::POINT {
-                    x: cr.left,
-                    y: cr.top,
-                };
-                let _ = windows::Win32::Graphics::Gdi::ClientToScreen(tab, &mut pt);
-                let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt);
-                let pw = (cr.right - cr.left).max(100);
-                let ph = (cr.bottom - cr.top).max(100);
-                with_draft(|d| {
-                    for &p in &d.pages {
-                        if !p.0.is_null() {
-                            let _ = MoveWindow(p, pt.x, pt.y, pw, ph, true);
-                        }
+            let page_x = sidebar_w + m;
+            let page_y = m;
+            let pw = (cw - sidebar_w - m * 2).max(120);
+            let ph = (btn_y - m * 2 - 2).max(100);
+            with_draft(|d| {
+                if !d.sidebar.0.is_null() {
+                    let _ = MoveWindow(d.sidebar, 0, 0, sidebar_w, ch, true);
+                }
+                for &p in &d.pages {
+                    if !p.0.is_null() {
+                        let _ = MoveWindow(p, page_x, page_y, pw, ph, true);
                     }
-                });
-            }
+                }
+            });
         }
     }
 
     fn minimum_options_client_size(dpi: i32) -> (i32, i32) {
+        let sidebar_w = scale_dpi(SIDEBAR_WIDTH_96, dpi);
         let margin = scale_dpi(10, dpi);
         let button_gap = scale_dpi(8, dpi);
         let button_width = scale_dpi(76, dpi);
-        let button_row = margin * 2 + button_width * 3 + button_gap * 2;
+        let button_row = sidebar_w + margin * 2 + button_width * 3 + button_gap * 2;
         let page_width = OPTIONS_BASE_PAGE_WIDTH.with(|width| *width.borrow());
         let page_min_width = if page_width > 0 {
-            (page_width * 3 / 4) + margin * 2 + scale_dpi(28, dpi)
+            sidebar_w + (page_width * 3 / 4) + margin * 2 + scale_dpi(28, dpi)
         } else {
-            scale_dpi(340, dpi)
+            sidebar_w + scale_dpi(340, dpi)
         };
-        (page_min_width.max(button_row), scale_dpi(160, dpi))
+        (page_min_width.max(button_row), scale_dpi(220, dpi))
     }
 
     fn options_button_width(client_width: i32, dpi: i32) -> i32 {
@@ -459,6 +450,7 @@ mod win {
 
     fn switch_visible_page(active: usize) {
         with_draft(|d| {
+            set_sidebar_active(d.sidebar, active);
             for (i, &p) in d.pages.iter().enumerate() {
                 if !p.0.is_null() {
                     // SAFETY: Showing active child tab page and hiding others.
@@ -624,6 +616,7 @@ mod win {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
                 reposition_main_controls(hwnd);
+                style_dialog_children(hwnd, &[]);
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC);
                 with_draft(|d| load_main_tab(hwnd, &d.cfg));
                 1
@@ -634,8 +627,10 @@ mod win {
                 {
                     return MAIN_TAB_BRUSH.with(|b| b.borrow().0 as isize);
                 }
-                0
+                handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
             }
+            WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORBTN | WM_CTLCOLOREDIT
+            | WM_CTLCOLORLISTBOX => handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0),
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 match id {
@@ -868,12 +863,17 @@ mod win {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
                 reposition_general_controls(hwnd);
+                style_dialog_children(hwnd, &[]);
                 let measured =
                     measure_dialog_content_height(hwnd, scale_dpi(12, get_window_dpi(hwnd)));
                 GEN_CONTENT_H.with(|h| *h.borrow_mut() = measured);
                 GEN_SCROLL_Y.with(|y| *y.borrow_mut() = 0);
                 with_draft(|d| load_general_tab(hwnd, &d.cfg));
                 1
+            }
+            WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN
+            | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+                handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
             }
             WM_SIZE => {
                 GEN_SCROLL_Y.with(|y| sync_vertical_scroll(hwnd, &mut y.borrow_mut(), content_h));

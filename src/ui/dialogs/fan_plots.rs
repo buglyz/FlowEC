@@ -108,24 +108,28 @@ pub mod render {
         DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC, HGDIOBJ, SRCCOPY, SelectObject,
     };
 
-    use crate::config::colorref;
     use crate::ecc::types::{HistorySample, Point};
     use crate::ui::d2d_text::{TextHAlign, draw_text_dwrite_px};
+    use crate::ui::surface_draw::{fill_rounded_rect, stroke_rounded_rect};
+    use crate::ui::theme::{
+        ACCENT, BG_PAPER, BG_SURFACE, BORDER_SUBTLE, CHART_CPU, CHART_FAN, CHART_GPU,
+        CHART_TARGET, CHART_WARN_BG, DIVIDER, TEXT_MUTED, TEXT_PRIMARY, UI_FONT_FAMILY,
+    };
     use crate::win32::scale_dpi;
 
     use super::{PlotRect, curve_plot_rect, temp_speed_to_xy};
 
-    const FONT_FAMILY: &str = "Microsoft YaHei UI";
-    const COL_BG: u32 = colorref(255, 255, 255);
-    const COL_GRID: u32 = colorref(232, 237, 243);
-    const COL_AXIS: u32 = colorref(115, 126, 140);
-    const COL_TEXT: u32 = colorref(42, 50, 62);
-    const COL_ACCENT: u32 = colorref(15, 118, 110);
-    const COL_CPU: u32 = colorref(220, 68, 68);
-    const COL_GPU: u32 = colorref(37, 99, 235);
-    const COL_TARGET: u32 = colorref(217, 119, 6);
-    const COL_FAN: u32 = colorref(13, 148, 136);
-    const COL_WARN_BG: u32 = colorref(254, 243, 199);
+    const FONT_FAMILY: &str = UI_FONT_FAMILY;
+    const COL_BG: u32 = BG_SURFACE;
+    const COL_GRID: u32 = DIVIDER;
+    const COL_AXIS: u32 = TEXT_MUTED;
+    const COL_TEXT: u32 = TEXT_PRIMARY;
+    const COL_ACCENT: u32 = ACCENT;
+    const COL_CPU: u32 = CHART_CPU;
+    const COL_GPU: u32 = CHART_GPU;
+    const COL_TARGET: u32 = CHART_TARGET;
+    const COL_FAN: u32 = CHART_FAN;
+    const COL_WARN_BG: u32 = CHART_WARN_BG;
 
     pub struct PlotCanvas {
         target_dc: HDC,
@@ -226,17 +230,53 @@ pub mod render {
             buf[idx + 3] = 255;
         }
 
-        fn fill_rect(&mut self, rc: PlotRect, colorref: u32, alpha: u8) {
-            let (r, g, b) = split_rgb(colorref);
-            let x0 = rc.left.max(0);
-            let y0 = rc.top.max(0);
-            let x1 = rc.right.min(self.width);
-            let y1 = rc.bottom.min(self.height);
-            for py in y0..y1 {
-                for px in x0..x1 {
-                    self.blend(px, py, r, g, b, alpha);
-                }
-            }
+        fn fill_card_surface(&mut self, radius: f32) {
+            self.clear(BG_PAPER);
+            let w = self.width;
+            let h = self.height;
+            let buf = self.slice_mut();
+            fill_rounded_rect(
+                buf,
+                w,
+                h,
+                0.5,
+                0.5,
+                (w as f32) - 0.5,
+                (h as f32) - 0.5,
+                radius,
+                COL_BG,
+                255,
+            );
+            stroke_rounded_rect(
+                buf,
+                w,
+                h,
+                0.5,
+                0.5,
+                (w as f32) - 0.5,
+                (h as f32) - 0.5,
+                radius,
+                1.0,
+                BORDER_SUBTLE,
+                255,
+            );
+        }
+
+        fn fill_rounded_pill(&mut self, rc: PlotRect, radius: f32, colorref: u32, alpha: u8) {
+            let w = self.width;
+            let h = self.height;
+            fill_rounded_rect(
+                self.slice_mut(),
+                w,
+                h,
+                rc.left as f32,
+                rc.top as f32,
+                rc.right as f32,
+                rc.bottom as f32,
+                radius,
+                colorref,
+                alpha,
+            );
         }
 
         fn draw_line(&mut self, from: (f32, f32), to: (f32, f32), thick: f32, col: u32, alpha: u8) {
@@ -459,7 +499,7 @@ pub mod render {
         };
         let s = |px: i32| scale_dpi(px, dpi);
         let f = |px: f32| px * (dpi.max(96) as f32) / 96.0;
-        canvas.clear(COL_BG);
+        canvas.fill_card_surface(f(10.0));
 
         let plot = curve_plot_rect(w, h, dpi);
         for pct in (0..=100).step_by(25) {
@@ -535,7 +575,7 @@ pub mod render {
             let ph = s(16);
             let px0 = (cx + s(4)).min(plot.right - pw - 2);
             let pill = PlotRect::new(px0, plot.top + 2, px0 + pw, plot.top + 2 + ph);
-            canvas.fill_rect(pill, COL_WARN_BG, 235);
+            canvas.fill_rounded_pill(pill, f(6.0), COL_WARN_BG, 240);
             canvas.draw_text(
                 &format!("{cur_t:.0}°C"),
                 pill,
@@ -561,7 +601,7 @@ pub mod render {
                 let tx = (px - tw / 2).clamp(plot.left + 2, plot.right - tw - 2);
                 let ty = (py - s(22)).max(plot.top + 2);
                 let tr = PlotRect::new(tx, ty, tx + tw, ty + th);
-                canvas.fill_rect(tr, COL_TEXT, 235);
+                canvas.fill_rounded_pill(tr, f(6.0), COL_TEXT, 240);
                 canvas.draw_text(
                     &format!("P{} {t:.0}°·{spd:.0}%", idx + 1),
                     tr,
@@ -587,7 +627,7 @@ pub mod render {
         let mut canvas = PlotCanvas::new(dc, w, h)?;
         let s = |px: i32| scale_dpi(px, dpi);
         let f = |px: f32| px * (dpi.max(96) as f32) / 96.0;
-        canvas.clear(COL_BG);
+        canvas.fill_card_surface(f(10.0));
 
         // Compact legend bar at top
         let leg_h = s(16);

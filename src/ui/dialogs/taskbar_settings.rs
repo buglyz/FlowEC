@@ -8,7 +8,8 @@ mod win {
     use windows::Win32::Graphics::Gdi::{DeleteObject, HBRUSH};
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, DestroyMenu, GetDlgItem, GetWindowRect, MF_STRING,
-        TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY,
+        TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG,
+        WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND,
         WM_INITDIALOG, WM_MOUSEWHEEL, WM_SHOWWINDOW, WM_SIZE, WM_VSCROLL,
     };
     use windows::core::PCWSTR;
@@ -44,6 +45,7 @@ mod win {
         replace_color_brush, reposition_text_based_controls, set_check, set_dlg_text,
         sync_vertical_scroll,
     };
+    use crate::ui::dialogs::modern_chrome::{handle_warm_ctlcolor, style_dialog_children};
     use crate::ui::dialogs::options::{with_draft, with_draft_mut};
     use crate::ui::dialogs::sub_dialogs::{
         show_auto_adapt_settings_dialog, show_display_text_dialog, show_set_item_order_dialog,
@@ -302,6 +304,7 @@ mod win {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
                 reposition_taskbar_controls(hwnd);
+                style_dialog_children(hwnd, &[]);
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC1);
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC2);
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC3);
@@ -369,10 +372,12 @@ mod win {
                     } else if Some(ctrl) == c3 && !st.graph_brush.0.is_null() {
                         st.graph_brush.0 as isize
                     } else {
-                        0
+                        handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
                     }
                 })
             }
+            WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORBTN | WM_CTLCOLOREDIT
+            | WM_CTLCOLORLISTBOX => handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0),
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 match id {

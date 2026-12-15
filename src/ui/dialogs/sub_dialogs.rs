@@ -47,6 +47,7 @@ mod win {
         init_rc_dialog, lv_add_row, lv_clear, lv_init_columns, reposition_text_based_controls,
         set_check, set_dlg_text,
     };
+    use crate::ui::dialogs::modern_chrome::handle_warm_ctlcolor;
     use crate::win32::{
         current_module, is_system_light_theme, load_bitmap_resource, pick_color_dialog, to_wide,
     };
@@ -85,6 +86,9 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -215,6 +219,9 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -291,6 +298,9 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -367,6 +377,9 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -547,6 +560,9 @@ mod win {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -683,6 +699,9 @@ mod win {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -785,6 +804,9 @@ mod win {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -880,6 +902,9 @@ mod win {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -1007,6 +1032,9 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);

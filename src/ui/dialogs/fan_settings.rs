@@ -25,10 +25,11 @@ mod win {
         PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
         SendDlgItemMessageW, SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos,
         ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+        WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
         WM_DESTROY, WM_ERASEBKGND, WM_GETFONT, WM_HSCROLL, WM_INITDIALOG, WM_KEYDOWN,
         WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETCURSOR,
-        WM_SETFONT, WM_SHOWWINDOW, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSW, WS_BORDER, WS_CAPTION,
-        WS_CHILD, WS_EX_CLIENTEDGE, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        WM_SETFONT, WM_SHOWWINDOW, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSW, WS_CAPTION, WS_CHILD,
+        WS_EX_CLIENTEDGE, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
     use windows::core::PCWSTR;
 
@@ -57,6 +58,9 @@ mod win {
         combo_get_sel, combo_reset_and_fill, enable_dlg_item, get_check, get_dlg_text,
         handle_mousewheel_scroll, handle_vscroll, measure_dialog_content_height, set_check,
         set_dlg_text, sync_vertical_scroll,
+    };
+    use crate::ui::dialogs::modern_chrome::{
+        apply_modern_dialog_theme, handle_warm_ctlcolor, style_dialog_children,
     };
     use crate::ui::dialogs::options::with_draft;
     use crate::win32::{current_module, get_window_dpi, scale_dpi, to_wide};
@@ -165,6 +169,7 @@ mod win {
                 FAN_SCROLL_Y.with(|y| *y.borrow_mut() = 0);
                 FAN_WHEEL_REMAINDER.with(|remainder| *remainder.borrow_mut() = 0);
                 init_fan_tab(hwnd);
+                style_dialog_children(hwnd, &[IDC_FAN_PRESET_SAVE_BTN]);
                 capture_fan_layout(hwnd);
                 // SAFETY: Starting 1-second live telemetry & chart refresh timer.
                 unsafe {
@@ -212,6 +217,10 @@ mod win {
             WM_HSCROLL => {
                 handle_manual_slider(hwnd);
                 1
+            }
+            WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN
+            | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+                handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
             }
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
@@ -572,7 +581,7 @@ mod win {
                 WINDOW_EX_STYLE(0),
                 PCWSTR(cls_w.as_ptr()),
                 PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_BORDER,
+                WS_CHILD | WS_VISIBLE,
                 tl.x,
                 tl.y,
                 (br.x - tl.x).max(40),
@@ -1440,6 +1449,7 @@ mod win {
             }
             ed
         };
+        apply_modern_dialog_theme(dlg, &[ID_PROMPT_OK]);
 
         PROMPT.with(|c| {
             *c.borrow_mut() = Some(PromptState {
@@ -1500,6 +1510,14 @@ mod win {
         lparam: LPARAM,
     ) -> LRESULT {
         match msg {
+            WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN
+            | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+                if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+                    return LRESULT(res);
+                }
+                // SAFETY: Fallback to DefWindowProcW.
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 if id == ID_PROMPT_OK {

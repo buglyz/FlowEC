@@ -350,6 +350,31 @@ mod win {
             Some(fmt)
         }
 
+        fn measure_width_px(
+            &mut self,
+            face: &str,
+            px_size: f32,
+            weight: i32,
+            text: &str,
+        ) -> Option<i32> {
+            if text.is_empty() {
+                return Some(0);
+            }
+            let fmt = self.get_or_create_ui_format(face, px_size, weight)?;
+            let wide: Vec<u16> = text.encode_utf16().collect();
+            // SAFETY: Creating unbounded single-line DirectWrite layout for exact pixel width.
+            unsafe {
+                let _ = fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                let layout = self
+                    .dwrite_factory
+                    .CreateTextLayout(&wide, &fmt, 4096.0, 256.0)
+                    .ok()?;
+                let mut metrics = DWRITE_TEXT_METRICS::default();
+                layout.GetMetrics(&mut metrics).ok()?;
+                Some(metrics.widthIncludingTrailingWhitespace.ceil().max(0.0) as i32)
+            }
+        }
+
         #[allow(clippy::too_many_arguments)]
         fn draw_text_px(
             &mut self,
@@ -596,6 +621,15 @@ mod win {
         .unwrap_or(false)
     }
 
+    pub fn measure_text_width_dwrite_px(
+        face: &str,
+        px_size: f32,
+        weight: i32,
+        text: &str,
+    ) -> Option<i32> {
+        with_engine(|eng| eng.measure_width_px(face, px_size, weight, text)).flatten()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn draw_text_dwrite_px(
         pixels: &mut [u8],
@@ -619,4 +653,7 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{TextHAlign, draw_text_dwrite, draw_text_dwrite_px, measure_text_width_dwrite};
+pub use win::{
+    TextHAlign, draw_text_dwrite, draw_text_dwrite_px, measure_text_width_dwrite,
+    measure_text_width_dwrite_px,
+};

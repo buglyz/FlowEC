@@ -147,6 +147,10 @@ mod gdi {
             self.height
         }
 
+        pub fn pixels_mut(&mut self) -> &mut [u8] {
+            self.buf_mut()
+        }
+
         fn buf_mut(&mut self) -> &mut [u8] {
             let len = (self.width as usize) * (self.height as usize) * 4;
             // SAFETY: `self.pixels` points to `width * height * 4` bytes owned by `self.bitmap`.

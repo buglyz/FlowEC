@@ -227,6 +227,7 @@ pub fn load_text_format(key: &str, args: &[&str]) -> String {
 }
 
 /// Direct port of `CCommon::LoadMenuResource` + `TranslateMenuItems`.
+#[allow(dead_code)]
 pub fn load_menu_resource(res_id: u16) -> Option<HMENU> {
     let hinst = current_module();
     // SAFETY: Loading a compiled menu resource from our own executable image.
@@ -236,6 +237,7 @@ pub fn load_menu_resource(res_id: u16) -> Option<HMENU> {
 }
 
 /// Recursively translates every `TXT_*` menu item using `[menu]` string table.
+#[allow(dead_code)]
 pub fn translate_menu(hmenu: HMENU) {
     // SAFETY: `hmenu` is a valid Win32 menu handle.
     let count = unsafe { GetMenuItemCount(hmenu) };

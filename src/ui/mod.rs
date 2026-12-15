@@ -1,9 +1,12 @@
 pub mod d2d_text;
 pub mod dialogs;
 pub mod floating_wnd;
+pub mod modern_menu;
 pub mod render;
+pub mod surface_draw;
 pub mod taskbar_layout;
 pub mod taskbar_wnd;
+pub mod theme;
 pub mod tray;
 
 #[cfg(windows)]

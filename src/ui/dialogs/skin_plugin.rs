@@ -33,6 +33,7 @@ mod win {
         get_check, init_rc_dialog, lv_add_row, lv_clear, lv_init_columns, make_static_clickable,
         set_check, set_dlg_text,
     };
+    use crate::ui::dialogs::modern_chrome::handle_warm_ctlcolor;
     use crate::ui::dialogs::sub_dialogs::show_skin_auto_adapt_dialog;
     use crate::ui::render::{
         create_font_from_info, delete_font, draw_dc_rect_border, draw_dc_text, draw_image_on_dc,
@@ -108,6 +109,9 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
@@ -408,6 +412,9 @@ mod win {
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> isize {
+        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
+            return res;
+        }
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);

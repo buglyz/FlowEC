@@ -200,12 +200,14 @@ pub struct FanUiSnapshot {
     pub active_preset_key: String,
     pub active_preset_label: String,
     pub control_mode: String,
+    pub target_temp: f64,
     pub manual_enabled: bool,
     pub manual_speed: i32,
     pub oem_released: bool,
     pub hardware_ready: bool,
     pub hardware_error: Option<String>,
     pub presets: Vec<(String, String)>,
+    pub preset_speed_ranges: Vec<(i32, i32)>,
 }
 
 /// Complete state snapshot used by the native Win32 Fan Control window.

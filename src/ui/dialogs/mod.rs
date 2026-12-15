@@ -3,6 +3,8 @@
 pub mod fan_plots;
 pub mod fan_settings;
 pub mod info_history;
+#[cfg(windows)]
+pub mod modern_chrome;
 pub mod options;
 pub mod skin_plugin;
 pub mod sub_dialogs;
@@ -34,9 +36,10 @@ pub mod helpers {
     pub const BST_UNCHECKED_U: usize = 0;
     pub const BST_CHECKED_U: usize = 1;
 
-    /// Translate all `TXT_*` strings and set the official TrafficMonitor window icon.
+    /// Translate all `TXT_*` strings, apply Warm Paper modern chrome, and set the app icon.
     pub fn init_rc_dialog(hwnd: HWND) {
         translate_dialog(hwnd);
+        crate::ui::dialogs::modern_chrome::apply_modern_dialog_theme(hwnd, &[]);
         let icon = load_app_icon();
         if !icon.0.is_null() {
             // SAFETY: Setting dialog titlebar icons.
