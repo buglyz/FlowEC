@@ -51,14 +51,14 @@ pub fn format_speed_ex(
 
     let mut out = String::with_capacity(20);
     if short_mode {
-        if idx == 0 || scaled >= 100.0 {
+        if idx == 0 || scaled >= 99.95 {
             let _ = write!(out, "{scaled:.0}");
         } else {
             let _ = write!(out, "{scaled:.1}");
         }
-    } else if idx == 0 {
+    } else if idx == 0 || scaled >= 999.95 {
         let _ = write!(out, "{scaled:.0}");
-    } else if scaled >= 100.0 {
+    } else if scaled >= 99.995 {
         let _ = write!(out, "{scaled:.1}");
     } else {
         let _ = write!(out, "{scaled:.2}");
@@ -325,26 +325,32 @@ pub fn taskbar_sample_text(item: DisplayItem, tb: &TaskbarConfig, total_mem_byte
     let p = &tb.public;
     match item {
         DisplayItem::Upload | DisplayItem::Download | DisplayItem::TotalSpeed => {
-            let digits: String = "8".repeat(tb.digits_number.clamp(3, 7) as usize);
+            let total_digits = tb.digits_number.clamp(3, 7) as usize;
             let hide_unit = p.hide_unit && p.speed_unit != SpeedUnitSelect::Auto;
-            let mut s = if p.speed_short_mode {
-                if hide_unit {
-                    format!("{digits}.")
-                } else {
-                    format!("{digits}.M/s")
-                }
-            } else if hide_unit {
-                format!("{digits}.8")
+            let sep = if p.separate_value_unit_with_space {
+                " "
             } else {
-                format!("{digits}.8MB/s")
+                ""
             };
-            if !hide_unit && p.separate_value_unit_with_space {
-                s.push(' ');
+            let unit = if hide_unit {
+                ""
+            } else if !p.unit_byte {
+                "Mb/s"
+            } else if p.speed_short_mode {
+                "M/s"
+            } else {
+                "MB/s"
+            };
+            let num = if p.speed_short_mode {
+                "8".repeat(total_digits)
+            } else {
+                format!("{}.8", "8".repeat(total_digits - 1))
+            };
+            if unit.is_empty() {
+                num
+            } else {
+                format!("{num}{sep}{unit}")
             }
-            if p.speed_short_mode && !p.unit_byte && !p.hide_unit {
-                s.push('b');
-            }
-            s
         }
         DisplayItem::Cpu | DisplayItem::Memory | DisplayItem::GpuUsage | DisplayItem::HddUsage => {
             if item == DisplayItem::Memory
@@ -434,11 +440,40 @@ mod tests {
             format_speed(1536.0, SpeedUnit::BytesPerSec, true),
             "1.5 K/s"
         );
-        let tb = TaskbarConfig::default();
+        assert_eq!(
+            format_speed(99.996 * 1024.0, SpeedUnit::BytesPerSec, false),
+            "100.0 KB/s"
+        );
+        assert_eq!(
+            format_speed(1015.4 * 1024.0, SpeedUnit::BytesPerSec, false),
+            "1015 KB/s"
+        );
+        assert_eq!(
+            format_speed(99.96 * 1024.0, SpeedUnit::BytesPerSec, true),
+            "100 K/s"
+        );
+        let mut tb = TaskbarConfig::default();
         assert_eq!(
             taskbar_sample_text(DisplayItem::Upload, &tb, 0),
-            "8888.8MB/s "
+            "888.8 MB/s"
         );
+        tb.public.separate_value_unit_with_space = false;
+        assert_eq!(
+            taskbar_sample_text(DisplayItem::Upload, &tb, 0),
+            "888.8MB/s"
+        );
+        tb.public.separate_value_unit_with_space = true;
+        tb.public.speed_short_mode = true;
+        assert_eq!(taskbar_sample_text(DisplayItem::Upload, &tb, 0), "8888 M/s");
+        tb.public.unit_byte = false;
+        assert_eq!(
+            taskbar_sample_text(DisplayItem::Upload, &tb, 0),
+            "8888 Mb/s"
+        );
+        tb.public.speed_short_mode = false;
+        tb.public.speed_unit = SpeedUnitSelect::FixedKb;
+        tb.public.hide_unit = true;
+        assert_eq!(taskbar_sample_text(DisplayItem::Upload, &tb, 0), "888.8");
         assert_eq!(taskbar_sample_text(DisplayItem::Cpu, &tb, 0), "100 %");
     }
 
