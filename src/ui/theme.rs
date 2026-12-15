@@ -60,7 +60,11 @@ pub const SHADOW_TINT: u32 = colorref(36, 28, 20);
 /// Extract `(r, g, b)` channels from a Win32 `COLORREF` (`0x00BBGGRR`).
 #[inline]
 pub const fn split_colorref(c: u32) -> (u8, u8, u8) {
-    ((c & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, ((c >> 16) & 0xFF) as u8)
+    (
+        (c & 0xFF) as u8,
+        ((c >> 8) & 0xFF) as u8,
+        ((c >> 16) & 0xFF) as u8,
+    )
 }
 
 #[cfg(windows)]

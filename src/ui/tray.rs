@@ -223,7 +223,10 @@ mod win {
                 default_cmd,
             ),
             with_default_hint(
-                MenuItem::command(u32::from(ID_CHANGE_SKIN), clean_menu_text("TXT_CHANGE_SKIN")),
+                MenuItem::command(
+                    u32::from(ID_CHANGE_SKIN),
+                    clean_menu_text("TXT_CHANGE_SKIN"),
+                ),
                 u32::from(ID_CHANGE_SKIN),
                 default_cmd,
             ),
@@ -479,7 +482,8 @@ mod win {
                 AdapterSelection::Specific { luid, .. } if *luid == ad.luid
             );
             let label = format!("{} [{}]", ad.alias, ad.description);
-            children.push(MenuItem::command(CMD_ADAPTER_BASE + idx as u32, label).with_radio(selected));
+            children
+                .push(MenuItem::command(CMD_ADAPTER_BASE + idx as u32, label).with_radio(selected));
         }
 
         children.push(MenuItem::separator());
@@ -493,7 +497,8 @@ mod win {
             AdapterSelection::All => "全部".to_owned(),
             AdapterSelection::Specific { name, .. } => name.clone(),
         };
-        MenuItem::submenu(clean_menu_text("TXT_SELECT_CONNECTIONS"), children).with_meta(active_meta)
+        MenuItem::submenu(clean_menu_text("TXT_SELECT_CONNECTIONS"), children)
+            .with_meta(active_meta)
     }
 
     fn build_main_more_submenu(cfg: &AppConfig, default_cmd: Option<u32>) -> MenuItem {
@@ -618,7 +623,9 @@ mod win {
         if !cmds.is_empty() {
             children.push(MenuItem::separator());
             for (i, (name, checked, _icon)) in cmds.into_iter().take(64).enumerate() {
-                children.push(MenuItem::command(CMD_PLUGIN_CMD_BASE + i as u32, name).with_check(checked));
+                children.push(
+                    MenuItem::command(CMD_PLUGIN_CMD_BASE + i as u32, name).with_check(checked),
+                );
             }
         }
         Some(MenuItem::submenu(info.name, children))
@@ -676,7 +683,10 @@ mod win {
         #[test]
         fn strips_cjk_and_latin_menu_accelerators() {
             assert_eq!(strip_accelerator_markers("选项(&O)..."), "选项...");
-            assert_eq!(strip_accelerator_markers("选择网络连接(&S)"), "选择网络连接");
+            assert_eq!(
+                strip_accelerator_markers("选择网络连接(&S)"),
+                "选择网络连接"
+            );
             assert_eq!(strip_accelerator_markers("&Options..."), "Options...");
         }
     }

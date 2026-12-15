@@ -10,19 +10,20 @@ use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection,
     CreatePen, DIB_RGB_COLORS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC,
     DeleteObject, DrawTextW, EndPaint, FillRect, GetStockObject, HBITMAP, HDC, HFONT, HGDIOBJ,
-    InvalidateRect, NULL_BRUSH, PAINTSTRUCT, PS_SOLID, RoundRect, SRCCOPY, SelectObject, SetBkColor,
-    SetBkMode, SetTextColor, TRANSPARENT,
+    InvalidateRect, NULL_BRUSH, PAINTSTRUCT, PS_SOLID, RoundRect, SRCCOPY, SelectObject,
+    SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     IsWindowEnabled, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, CreateWindowExW, DefWindowProcW, EnumChildWindows, GWL_STYLE, GWLP_WNDPROC,
-    GetClassNameW, GetClientRect, GetDlgCtrlID, GetParent, GetWindowLongW, GetWindowTextW, IDC_ARROW,
-    IDC_HAND, IDOK, LoadCursorW, RegisterClassW, SendMessageW, SetWindowLongPtrW, WINDOW_EX_STYLE,
-    WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
-    WM_ENABLE, WM_ERASEBKGND, WM_GETFONT, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_NCDESTROY, WM_PAINT, WM_SETFOCUS, WNDCLASSW, WNDPROC, WS_CHILD, WS_CLIPSIBLINGS, WS_VISIBLE,
+    GetClassNameW, GetClientRect, GetDlgCtrlID, GetParent, GetWindowLongW, GetWindowTextW,
+    IDC_ARROW, IDC_HAND, IDOK, LoadCursorW, RegisterClassW, SendMessageW, SetWindowLongPtrW,
+    WINDOW_EX_STYLE, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
+    WM_CTLCOLORSTATIC, WM_ENABLE, WM_ERASEBKGND, WM_GETFONT, WM_KILLFOCUS, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_SETFOCUS, WNDCLASSW, WNDPROC, WS_CHILD,
+    WS_CLIPSIBLINGS, WS_VISIBLE,
 };
 use windows::core::PCWSTR;
 
@@ -103,11 +104,8 @@ pub fn style_dialog_children(hwnd: HWND, primary_button_ids: &[u16]) {
             if btype == BS_PUSHBUTTON_U32 || btype == BS_DEFPUSHBUTTON_U32 {
                 // SAFETY: Reading control ID.
                 let ctrl_id = unsafe { GetDlgCtrlID(child) };
-                let is_primary = ctrl_id == IDOK.0
-                    || ctx
-                        .primary_ids
-                        .iter()
-                        .any(|&id| i32::from(id) == ctrl_id);
+                let is_primary =
+                    ctrl_id == IDOK.0 || ctx.primary_ids.iter().any(|&id| i32::from(id) == ctrl_id);
                 install_button_subclass(child, is_primary);
             } else if btype == BS_GROUPBOX_U32 {
                 install_groupbox_subclass(child);
@@ -175,7 +173,8 @@ fn install_button_subclass(ctrl: HWND, primary: bool) {
         return;
     }
     // SAFETY: Replacing button WndProc with our anti-aliased rounded button proc.
-    let prev = unsafe { SetWindowLongPtrW(ctrl, GWLP_WNDPROC, modern_button_proc as *const () as isize) };
+    let prev =
+        unsafe { SetWindowLongPtrW(ctrl, GWLP_WNDPROC, modern_button_proc as *const () as isize) };
     if prev == 0 {
         return;
     }
@@ -202,8 +201,13 @@ fn install_groupbox_subclass(ctrl: HWND) {
         return;
     }
     // SAFETY: Replacing GroupBox WndProc with our clean rounded-card outline proc.
-    let prev =
-        unsafe { SetWindowLongPtrW(ctrl, GWLP_WNDPROC, modern_groupbox_proc as *const () as isize) };
+    let prev = unsafe {
+        SetWindowLongPtrW(
+            ctrl,
+            GWLP_WNDPROC,
+            modern_groupbox_proc as *const () as isize,
+        )
+    };
     if prev == 0 {
         return;
     }
@@ -336,7 +340,11 @@ fn paint_modern_button(hwnd: HWND, primary: bool, hovered: bool, pressed: bool) 
                 let (fill_col, border_col, text_col) = if !enabled {
                     (BG_SIDEBAR, BORDER_SUBTLE, TEXT_MUTED)
                 } else if primary {
-                    let bg = if pressed || hovered { ACCENT_HOVER } else { ACCENT };
+                    let bg = if pressed || hovered {
+                        ACCENT_HOVER
+                    } else {
+                        ACCENT
+                    };
                     (bg, bg, TEXT_ON_ACCENT)
                 } else if pressed {
                     (BG_ACTIVE_PILL, ACCENT, ACCENT_SOFT_TEXT)

@@ -112,8 +112,8 @@ pub mod render {
     use crate::ui::d2d_text::{TextHAlign, draw_text_dwrite_px};
     use crate::ui::surface_draw::{fill_rounded_rect, stroke_rounded_rect};
     use crate::ui::theme::{
-        ACCENT, BG_PAPER, BG_SURFACE, BORDER_SUBTLE, CHART_CPU, CHART_FAN, CHART_GPU,
-        CHART_TARGET, CHART_WARN_BG, DIVIDER, TEXT_MUTED, TEXT_PRIMARY, UI_FONT_FAMILY,
+        ACCENT, BG_PAPER, BG_SURFACE, BORDER_SUBTLE, CHART_CPU, CHART_FAN, CHART_GPU, CHART_TARGET,
+        CHART_WARN_BG, DIVIDER, TEXT_MUTED, TEXT_PRIMARY, UI_FONT_FAMILY,
     };
     use crate::win32::scale_dpi;
 

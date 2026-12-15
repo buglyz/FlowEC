@@ -70,8 +70,9 @@ impl MenuLayout {
             match item.action {
                 MenuAction::Separator => {}
                 MenuAction::Header => {
-                    let lw = measure_text_width_dwrite_px(UI_FONT_FAMILY, header_px, 500, &item.label)
-                        .unwrap_or_else(|| s(120));
+                    let lw =
+                        measure_text_width_dwrite_px(UI_FONT_FAMILY, header_px, 500, &item.label)
+                            .unwrap_or_else(|| s(120));
                     let total = s(14) + lw + s(14);
                     max_content_w = max_content_w.max(total);
                 }
@@ -81,8 +82,9 @@ impl MenuLayout {
                     } else {
                         400
                     };
-                    let lw = measure_text_width_dwrite_px(UI_FONT_FAMILY, label_px, weight, &item.label)
-                        .unwrap_or_else(|| s(100));
+                    let lw =
+                        measure_text_width_dwrite_px(UI_FONT_FAMILY, label_px, weight, &item.label)
+                            .unwrap_or_else(|| s(100));
                     let mw = if item.meta.is_empty() {
                         0
                     } else {

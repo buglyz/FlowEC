@@ -15,9 +15,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     KillTimer, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SW_SHOW, SW_SHOWNOACTIVATE,
     SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATE,
     WM_ACTIVATEAPP, WM_CANCELMODE, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-    WM_MOUSEMOVE, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_TIMER,
-    WNDCLASSW, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    WM_MOUSEMOVE, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_TIMER, WNDCLASSW,
+    WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -242,8 +241,9 @@ impl MenuSession {
                         let _ = unsafe { KillTimer(root_hwnd, TIMER_SUBMENU_CLOSE) };
                         if open_row != Some(row) {
                             self.pending_open = Some((level_idx, row));
-                            let _ =
-                                unsafe { SetTimer(root_hwnd, TIMER_SUBMENU_OPEN, HOVER_OPEN_MS, None) };
+                            let _ = unsafe {
+                                SetTimer(root_hwnd, TIMER_SUBMENU_OPEN, HOVER_OPEN_MS, None)
+                            };
                         }
                     } else if self.levels.len() > level_idx + 1 {
                         self.pending_close_after = Some(level_idx);
@@ -382,11 +382,7 @@ pub fn show_modern_popup_menu(owner: HWND, anchor: POINT, items: Vec<MenuItem>) 
 
         let is_click_outside = matches!(
             msg.message,
-            WM_LBUTTONDOWN
-                | WM_RBUTTONDOWN
-                | WM_MBUTTONDOWN
-                | WM_NCLBUTTONDOWN
-                | WM_NCRBUTTONDOWN
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN
         ) && SESSION.with(|c| {
             c.borrow()
                 .as_ref()
@@ -633,13 +629,19 @@ fn position_root(layout: &MenuLayout, anchor: POINT, bounds: RECT) -> (i32, i32)
     if card_x + card_w > bounds.right - margin {
         card_x = anchor.x - card_w;
     }
-    card_x = card_x.clamp(bounds.left + margin, (bounds.right - margin - card_w).max(bounds.left + margin));
+    card_x = card_x.clamp(
+        bounds.left + margin,
+        (bounds.right - margin - card_w).max(bounds.left + margin),
+    );
 
     let mut card_y = anchor.y;
     if card_y + card_h > bounds.bottom - margin {
         card_y = anchor.y - card_h;
     }
-    card_y = card_y.clamp(bounds.top + margin, (bounds.bottom - margin - card_h).max(bounds.top + margin));
+    card_y = card_y.clamp(
+        bounds.top + margin,
+        (bounds.bottom - margin - card_h).max(bounds.top + margin),
+    );
 
     (card_x - layout.shadow_left, card_y - layout.shadow_top)
 }
@@ -661,13 +663,19 @@ fn position_submenu(
     if card_x + card_w > bounds.right - margin {
         card_x = parent_card.left - gap - card_w;
     }
-    card_x = card_x.clamp(bounds.left + margin, (bounds.right - margin - card_w).max(bounds.left + margin));
+    card_x = card_x.clamp(
+        bounds.left + margin,
+        (bounds.right - margin - card_w).max(bounds.left + margin),
+    );
 
     let mut card_y = row_top_screen - pad_y;
     if card_y + card_h > bounds.bottom - margin {
         card_y = bounds.bottom - margin - card_h;
     }
-    card_y = card_y.clamp(bounds.top + margin, (bounds.bottom - margin - card_h).max(bounds.top + margin));
+    card_y = card_y.clamp(
+        bounds.top + margin,
+        (bounds.bottom - margin - card_h).max(bounds.top + margin),
+    );
 
     (card_x - layout.shadow_left, card_y - layout.shadow_top)
 }
@@ -676,7 +684,11 @@ fn first_interactive_row(items: &[MenuItem]) -> Option<usize> {
     items.iter().position(MenuItem::is_interactive)
 }
 
-fn step_interactive_row(items: &[MenuItem], current: Option<usize>, forward: bool) -> Option<usize> {
+fn step_interactive_row(
+    items: &[MenuItem],
+    current: Option<usize>,
+    forward: bool,
+) -> Option<usize> {
     let len = items.len();
     if len == 0 {
         return None;
