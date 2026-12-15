@@ -750,7 +750,8 @@ fn paint_sidebar(hwnd: HWND) {
                 );
 
                 SIDEBARS.with(|map| {
-                    let Some(st) = map.borrow().get(&(hwnd.0 as isize)) else {
+                    let guard = map.borrow();
+                    let Some(st) = guard.get(&(hwnd.0 as isize)) else {
                         return;
                     };
                     let top_start = s(46);
