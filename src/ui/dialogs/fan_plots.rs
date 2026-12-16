@@ -110,10 +110,10 @@ pub mod render {
 
     use crate::ecc::types::{HistorySample, Point};
     use crate::ui::d2d_text::{TextHAlign, draw_text_dwrite_px};
-    use crate::ui::surface_draw::{fill_rounded_rect, stroke_rounded_rect};
+    use crate::ui::surface_draw::fill_rounded_rect;
     use crate::ui::theme::{
-        ACCENT, BG_PAPER, BG_SURFACE, BORDER_SUBTLE, CHART_CPU, CHART_FAN, CHART_GPU, CHART_TARGET,
-        CHART_WARN_BG, DIVIDER, TEXT_MUTED, TEXT_PRIMARY, UI_FONT_FAMILY,
+        ACCENT, BG_SURFACE, CHART_CPU, CHART_FAN, CHART_GPU, CHART_TARGET, CHART_WARN_BG, DIVIDER,
+        TEXT_MUTED, TEXT_PRIMARY, UI_FONT_FAMILY,
     };
     use crate::win32::scale_dpi;
 
@@ -230,36 +230,8 @@ pub mod render {
             buf[idx + 3] = 255;
         }
 
-        fn fill_card_surface(&mut self, radius: f32) {
-            self.clear(BG_PAPER);
-            let w = self.width;
-            let h = self.height;
-            let buf = self.slice_mut();
-            fill_rounded_rect(
-                buf,
-                w,
-                h,
-                0.5,
-                0.5,
-                (w as f32) - 0.5,
-                (h as f32) - 0.5,
-                radius,
-                COL_BG,
-                255,
-            );
-            stroke_rounded_rect(
-                buf,
-                w,
-                h,
-                0.5,
-                0.5,
-                (w as f32) - 0.5,
-                (h as f32) - 0.5,
-                radius,
-                1.0,
-                BORDER_SUBTLE,
-                255,
-            );
+        fn fill_card_surface(&mut self, _radius: f32) {
+            self.clear(COL_BG);
         }
 
         fn fill_rounded_pill(&mut self, rc: PlotRect, radius: f32, colorref: u32, alpha: u8) {

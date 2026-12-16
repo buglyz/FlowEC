@@ -45,7 +45,7 @@ mod win {
         replace_color_brush, reposition_text_based_controls, set_check, set_dlg_text,
         sync_vertical_scroll,
     };
-    use crate::ui::dialogs::modern_chrome::{handle_warm_ctlcolor, style_dialog_children};
+    use crate::ui::dialogs::modern_chrome::{handle_warm_ctlcolor_cards, style_dialog_children};
     use crate::ui::dialogs::options::{with_draft, with_draft_mut};
     use crate::ui::dialogs::sub_dialogs::{
         show_auto_adapt_settings_dialog, show_display_text_dialog, show_set_item_order_dialog,
@@ -387,11 +387,13 @@ mod win {
                             return st.graph_brush.0 as isize;
                         }
                     }
-                    handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
+                    handle_warm_ctlcolor_cards(hwnd, msg, wparam, lparam).unwrap_or(0)
                 })
             }
             WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORBTN | WM_CTLCOLOREDIT
-            | WM_CTLCOLORLISTBOX => handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0),
+            | WM_CTLCOLORLISTBOX => {
+                handle_warm_ctlcolor_cards(hwnd, msg, wparam, lparam).unwrap_or(0)
+            }
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 match id {

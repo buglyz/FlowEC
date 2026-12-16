@@ -399,6 +399,131 @@ pub fn draw_external_arrow(
     draw_aa_line(buf, w, h, tr, head_b, thickness, colorref, 255);
 }
 
+/// Draw a modern pill toggle switch inside `[x0, x1] x [y0, y1]`.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_toggle_switch(
+    buf: &mut [u8],
+    w: i32,
+    h: i32,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    on: bool,
+    hovered: bool,
+    accent: u32,
+    accent_hover: u32,
+    track_off: u32,
+    knob_col: u32,
+) {
+    let height = (y1 - y0).max(8.0);
+    let r = height * 0.5;
+    let track_col = if on {
+        if hovered { accent_hover } else { accent }
+    } else {
+        track_off
+    };
+    fill_rounded_rect(buf, w, h, x0, y0, x1, y1, r, track_col, 255);
+
+    let pad = (height * 0.14).max(2.0);
+    let kr = (height * 0.5 - pad).max(3.0);
+    let cy = (y0 + y1) * 0.5;
+    let cx = if on { x1 - pad - kr } else { x0 + pad + kr };
+    fill_circle(buf, w, h, cx, cy + 0.6, kr + 0.5, 0x0014_1C24, 28);
+    fill_circle(buf, w, h, cx, cy, kr, knob_col, 255);
+}
+
+/// Draw a clean floating-window vector icon for the sidebar navigation.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_icon_window(buf: &mut [u8], w: i32, h: i32, cx: f32, cy: f32, size: f32, col: u32) {
+    let half = size * 0.46;
+    let t = (size * 0.11).max(1.25);
+    stroke_rounded_rect(
+        buf,
+        w,
+        h,
+        cx - half,
+        cy - half * 0.85,
+        cx + half,
+        cy + half * 0.85,
+        size * 0.18,
+        t,
+        col,
+        255,
+    );
+    draw_aa_line(
+        buf,
+        w,
+        h,
+        (cx - half + t, cy - half * 0.28),
+        (cx + half - t, cy - half * 0.28),
+        (t * 0.85).max(1.0),
+        col,
+        220,
+    );
+}
+
+/// Draw a clean taskbar-dock vector icon for the sidebar navigation.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_icon_taskbar(buf: &mut [u8], w: i32, h: i32, cx: f32, cy: f32, size: f32, col: u32) {
+    let half = size * 0.46;
+    let t = (size * 0.11).max(1.25);
+    stroke_rounded_rect(
+        buf,
+        w,
+        h,
+        cx - half,
+        cy - half * 0.85,
+        cx + half,
+        cy + half * 0.85,
+        size * 0.18,
+        t,
+        col,
+        255,
+    );
+    fill_rounded_rect(
+        buf,
+        w,
+        h,
+        cx - half + t * 1.4,
+        cy + half * 0.22,
+        cx + half - t * 1.4,
+        cy + half * 0.56,
+        size * 0.08,
+        col,
+        230,
+    );
+}
+
+/// Draw a clean sliders/settings vector icon for the sidebar navigation.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_icon_sliders(buf: &mut [u8], w: i32, h: i32, cx: f32, cy: f32, size: f32, col: u32) {
+    let half = size * 0.44;
+    let t = (size * 0.11).max(1.2);
+    let y_top = cy - size * 0.22;
+    let y_bot = cy + size * 0.22;
+    draw_aa_line(buf, w, h, (cx - half, y_top), (cx + half, y_top), t, col, 230);
+    draw_aa_line(buf, w, h, (cx - half, y_bot), (cx + half, y_bot), t, col, 230);
+    let kr = (size * 0.14).max(2.0);
+    fill_circle(buf, w, h, cx - size * 0.14, y_top, kr, col, 255);
+    fill_circle(buf, w, h, cx + size * 0.18, y_bot, kr, col, 255);
+}
+
+/// Draw a clean 4-blade geometric fan vector icon for the sidebar navigation.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_icon_fan(buf: &mut [u8], w: i32, h: i32, cx: f32, cy: f32, size: f32, col: u32) {
+    let r = size * 0.44;
+    let t = (size * 0.11).max(1.2);
+    stroke_circle(buf, w, h, cx, cy, r, t, col, 235);
+    let arm = r * 0.68;
+    let bt = (size * 0.13).max(1.4);
+    draw_aa_line(buf, w, h, (cx, cy), (cx + arm * 0.35, cy - arm), bt, col, 255);
+    draw_aa_line(buf, w, h, (cx, cy), (cx + arm, cy + arm * 0.35), bt, col, 255);
+    draw_aa_line(buf, w, h, (cx, cy), (cx - arm * 0.35, cy + arm), bt, col, 255);
+    draw_aa_line(buf, w, h, (cx, cy), (cx - arm, cy - arm * 0.35), bt, col, 255);
+    fill_circle(buf, w, h, cx, cy, (size * 0.11).max(1.6), col, 255);
+}
+
 #[cfg(test)]
 mod tests {
     use super::rounded_rect_sdf;

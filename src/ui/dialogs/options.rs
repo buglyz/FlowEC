@@ -5,11 +5,8 @@
 mod win {
     use std::cell::RefCell;
 
-    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{
-        BeginPaint, CreatePen, DeleteObject, EndPaint, HBRUSH, LineTo, MoveToEx, PAINTSTRUCT,
-        PS_SOLID, SelectObject,
-    };
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{DeleteObject, HBRUSH, InvalidateRect};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateDialogParamW, DialogBoxParamW, EndDialog, GWL_STYLE, GetClientRect, GetDlgItem,
         GetWindowLongW, GetWindowRect, MINMAXINFO, MoveWindow, SW_HIDE, SW_SHOW, SWP_NOMOVE,
@@ -66,25 +63,30 @@ mod win {
         set_check, set_dlg_text, sync_vertical_scroll,
     };
     use crate::ui::dialogs::modern_chrome::{
-        WM_SIDEBAR_SELECT, create_options_sidebar, handle_warm_ctlcolor, set_sidebar_active,
-        style_dialog_children,
+        WM_SIDEBAR_SELECT, create_options_sidebar, handle_warm_ctlcolor,
+        handle_warm_ctlcolor_cards, paint_options_chrome, set_sidebar_active,
+        style_dialog_children, style_dialog_children_on_surface,
     };
     use crate::ui::dialogs::sub_dialogs::{
         show_display_text_dialog, show_main_color_dialog, show_select_connections_dialog,
     };
     use crate::ui::dialogs::taskbar_settings;
-    use crate::ui::theme::BORDER_SUBTLE;
+    use crate::ui::theme::BG_SURFACE;
     use crate::win32::{
         current_module, get_window_dpi, open_url_or_file, pick_color_dialog, pick_font_dialog,
         scale_dpi,
     };
 
-    const SIDEBAR_WIDTH_96: i32 = 160;
+    const SIDEBAR_WIDTH_96: i32 = 184;
+    const HEADER_HEIGHT_96: i32 = 54;
+    const FOOTER_HEIGHT_96: i32 = 52;
 
     pub struct OptionsDraft {
         pub cfg: AppConfig,
         pub ecc_client: EccClient,
         pub initial_tab: usize,
+        pub active_tab: usize,
+        pub tab_titles: Vec<String>,
         pub skin: SkinFile,
         pub plugin_items: Vec<(String, String)>,
         pub adapter_names: Vec<String>,
@@ -127,6 +129,8 @@ mod win {
                 cfg: cfg.clone(),
                 ecc_client,
                 initial_tab: initial_tab.min(3),
+                active_tab: initial_tab.min(3),
+                tab_titles: Vec::new(),
                 skin: skin.clone(),
                 plugin_items: plugin_items.to_vec(),
                 adapter_names: adapter_names.to_vec(),
@@ -168,6 +172,15 @@ mod win {
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
+                // Ensure footer buttons use clean localized Chinese labels and blend into white footer.
+                if get_dlg_text(hwnd, IDOK.0 as u16).eq_ignore_ascii_case("OK") {
+                    set_dlg_text(hwnd, IDOK.0 as u16, "确定");
+                }
+                if get_dlg_text(hwnd, IDCANCEL.0 as u16).eq_ignore_ascii_case("Cancel") {
+                    set_dlg_text(hwnd, IDCANCEL.0 as u16, "取消");
+                }
+                style_dialog_children_on_surface(hwnd, &[IDOK.0 as u16], BG_SURFACE);
+
                 if let Ok(tab) = unsafe { GetDlgItem(hwnd, i32::from(IDC_TAB1)) } {
                     // Hide legacy top tab strip; replaced by Warm Paper left navigation sidebar.
                     let _ = unsafe { ShowWindow(tab, SW_HIDE) };
@@ -224,7 +237,6 @@ mod win {
 
                 if !p3.0.is_null() {
                     let mut page_rect = RECT::default();
-                    // SAFETY: Capturing the fan template width before the parent resizes it.
                     if unsafe { GetClientRect(p3, &mut page_rect) }.is_ok() {
                         OPTIONS_BASE_PAGE_WIDTH.with(|width| {
                             *width.borrow_mut() = page_rect.right - page_rect.left;
@@ -232,10 +244,10 @@ mod win {
                     }
                 }
 
-                // Enable vertical scrollbar on tall tabs (Taskbar, General & Fan Control)
-                for p in [p1, p2, p3] {
+                // Enable vertical scrollbar ONLY on tall legacy tabs (Taskbar & General).
+                // Fan Control uses a zero-scroll responsive single-screen dashboard.
+                for p in [p1, p2] {
                     if !p.0.is_null() {
-                        // SAFETY: Adding WS_VSCROLL to child tab dialog.
                         unsafe {
                             let st = GetWindowLongW(p, GWL_STYLE) as u32;
                             SetWindowLongW(p, GWL_STYLE, (st | WS_VSCROLL.0) as i32);
@@ -244,19 +256,22 @@ mod win {
                 }
 
                 let init_tab = with_draft(|d| d.initial_tab).unwrap_or(0);
-                let sidebar = create_options_sidebar(hwnd, titles, init_tab);
+                let sidebar = create_options_sidebar(hwnd, titles.clone(), init_tab);
                 with_draft_mut(|d| {
                     d.pages = [p0, p1, p2, p3];
                     d.sidebar = sidebar;
+                    d.tab_titles = titles;
+                    d.active_tab = init_tab;
                 });
 
-                // Widen the dialog to comfortably host the left navigation rail + full tab content.
+                // Spacious modern default dimensions so Fan Control fits cleanly without scrolling.
                 let dpi = get_window_dpi(hwnd);
-                let sidebar_w = scale_dpi(SIDEBAR_WIDTH_96, dpi);
+                let target_w = scale_dpi(900, dpi);
+                let target_h = scale_dpi(668, dpi);
                 let mut wr = RECT::default();
                 if unsafe { GetWindowRect(hwnd, &mut wr) }.is_ok() {
-                    let new_w = (wr.right - wr.left) + sidebar_w;
-                    let new_h = (wr.bottom - wr.top).max(scale_dpi(540, dpi));
+                    let new_w = (wr.right - wr.left).max(target_w);
+                    let new_h = (wr.bottom - wr.top).max(target_h);
                     let _ = unsafe {
                         SetWindowPos(
                             hwnd,
@@ -271,11 +286,12 @@ mod win {
                 }
 
                 layout_options_dialog(hwnd);
-                switch_visible_page(init_tab);
+                switch_visible_page(hwnd, init_tab);
                 1
             }
             WM_SIZE => {
                 layout_options_dialog(hwnd);
+                let _ = unsafe { InvalidateRect(hwnd, None, false) };
                 1
             }
             WM_GETMINMAXINFO => {
@@ -284,11 +300,11 @@ mod win {
             }
             WM_SIDEBAR_SELECT => {
                 let sel = wparam.0.min(3);
-                switch_visible_page(sel);
+                switch_visible_page(hwnd, sel);
                 1
             }
             WM_PAINT => {
-                paint_options_footer_divider(hwnd);
+                paint_options_header_and_footer(hwnd);
                 1
             }
             WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN
@@ -320,27 +336,37 @@ mod win {
         }
     }
 
-    fn paint_options_footer_divider(hwnd: HWND) {
-        let mut ps = PAINTSTRUCT::default();
-        let mut rc = RECT::default();
-        // SAFETY: Drawing a subtle 1px warm divider between content pages and bottom button bar.
-        unsafe {
-            let dc = BeginPaint(hwnd, &mut ps);
-            if GetClientRect(hwnd, &mut rc).is_ok() {
-                let dpi = get_window_dpi(hwnd);
-                let sidebar_w = scale_dpi(SIDEBAR_WIDTH_96, dpi);
-                let m = scale_dpi(12, dpi);
-                let bh = scale_dpi(28, dpi);
-                let div_y = (rc.bottom - m * 2 - bh).max(0);
-                let pen = CreatePen(PS_SOLID, 1, COLORREF(BORDER_SUBTLE));
-                let old = SelectObject(dc, pen);
-                let _ = MoveToEx(dc, sidebar_w, div_y, None);
-                let _ = LineTo(dc, rc.right, div_y);
-                SelectObject(dc, old);
-                let _ = DeleteObject(pen);
-            }
-            let _ = EndPaint(hwnd, &ps);
+    fn page_subtitle(idx: usize) -> &'static str {
+        match idx {
+            0 => "自定义桌面悬浮窗字体、颜色、显示格式与双击行为",
+            1 => "配置 Windows 任务栏嵌入监控条布局、配色与显示项",
+            2 => "管理语言、硬件传感器、告警阈值与开机自启策略",
+            _ => "实时监控 CPU/GPU 温度与双风扇转速，调整温控模式与阶梯曲线",
         }
+    }
+
+    fn paint_options_header_and_footer(hwnd: HWND) {
+        let dpi = get_window_dpi(hwnd);
+        let sidebar_w = scale_dpi(SIDEBAR_WIDTH_96, dpi);
+        let header_h = scale_dpi(HEADER_HEIGHT_96, dpi);
+        let footer_h = scale_dpi(FOOTER_HEIGHT_96, dpi);
+        let (idx, title) = with_draft(|d| {
+            let t = d
+                .tab_titles
+                .get(d.active_tab)
+                .cloned()
+                .unwrap_or_else(|| "选项设置".to_owned());
+            (d.active_tab, t)
+        })
+        .unwrap_or((0, "选项设置".to_owned()));
+        paint_options_chrome(
+            hwnd,
+            sidebar_w,
+            header_h,
+            footer_h,
+            &title,
+            page_subtitle(idx),
+        );
     }
 
     fn layout_options_dialog(hwnd: HWND) {
@@ -357,17 +383,19 @@ mod win {
             return;
         }
         let sidebar_w = scale_dpi(SIDEBAR_WIDTH_96, dpi);
-        let m = scale_dpi(12, dpi);
+        let header_h = scale_dpi(HEADER_HEIGHT_96, dpi);
+        let footer_h = scale_dpi(FOOTER_HEIGHT_96, dpi);
+        let m = scale_dpi(16, dpi);
         let gap = scale_dpi(8, dpi);
         let content_cw = (cw - sidebar_w).max(160);
         let bw = options_button_width(content_cw, dpi);
-        let bh = scale_dpi(28, dpi);
-        let btn_y = ch - m - bh;
+        let bh = scale_dpi(30, dpi);
+        let btn_y = ch - footer_h + (footer_h - bh) / 2;
         let apply_x = cw - m - bw;
         let cancel_x = apply_x - gap - bw;
         let ok_x = cancel_x - gap - bw;
 
-        // SAFETY: Repositioning left sidebar, OK/Cancel/Apply buttons, and all 4 child tab pages.
+        // SAFETY: Repositioning left sidebar, footer buttons, and all 4 child tab pages.
         unsafe {
             if let Ok(b) = GetDlgItem(hwnd, i32::from(IDOK)) {
                 let _ = MoveWindow(b, ok_x, btn_y, bw, bh, true);
@@ -378,10 +406,10 @@ mod win {
             if let Ok(b) = GetDlgItem(hwnd, i32::from(IDC_APPLY_BUTTON)) {
                 let _ = MoveWindow(b, apply_x, btn_y, bw, bh, true);
             }
-            let page_x = sidebar_w + m;
-            let page_y = m;
-            let pw = (cw - sidebar_w - m * 2).max(120);
-            let ph = (btn_y - m * 2 - 2).max(100);
+            let page_x = sidebar_w;
+            let page_y = header_h;
+            let pw = (cw - sidebar_w).max(160);
+            let ph = (ch - header_h - footer_h).max(120);
             with_draft(|d| {
                 if !d.sidebar.0.is_null() {
                     let _ = MoveWindow(d.sidebar, 0, 0, sidebar_w, ch, true);
@@ -448,8 +476,9 @@ mod win {
         };
     }
 
-    fn switch_visible_page(active: usize) {
-        with_draft(|d| {
+    fn switch_visible_page(parent: HWND, active: usize) {
+        with_draft_mut(|d| {
+            d.active_tab = active;
             set_sidebar_active(d.sidebar, active);
             for (i, &p) in d.pages.iter().enumerate() {
                 if !p.0.is_null() {
@@ -458,6 +487,8 @@ mod win {
                 }
             }
         });
+        // SAFETY: Repainting page header title/subtitle for newly active tab.
+        let _ = unsafe { InvalidateRect(parent, None, false) };
     }
 
     fn collect_all_tabs() {
@@ -627,10 +658,12 @@ mod win {
                 {
                     return MAIN_TAB_BRUSH.with(|b| b.borrow().0 as isize);
                 }
-                handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
+                handle_warm_ctlcolor_cards(hwnd, msg, wparam, lparam).unwrap_or(0)
             }
             WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORBTN | WM_CTLCOLOREDIT
-            | WM_CTLCOLORLISTBOX => handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0),
+            | WM_CTLCOLORLISTBOX => {
+                handle_warm_ctlcolor_cards(hwnd, msg, wparam, lparam).unwrap_or(0)
+            }
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 match id {
@@ -856,7 +889,7 @@ mod win {
         hwnd: HWND,
         msg: u32,
         wparam: WPARAM,
-        _lparam: LPARAM,
+        lparam: LPARAM,
     ) -> isize {
         let content_h = GEN_CONTENT_H.with(|h| *h.borrow());
         match msg {
@@ -873,7 +906,7 @@ mod win {
             }
             WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN
             | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
-                handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
+                handle_warm_ctlcolor_cards(hwnd, msg, wparam, lparam).unwrap_or(0)
             }
             WM_SIZE => {
                 let mut scroll_y = GEN_SCROLL_Y.with(|y| *y.borrow());

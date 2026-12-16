@@ -24,6 +24,10 @@ pub const BG_SURFACE: u32 = colorref(255, 255, 255);
 pub const BG_HOVER: u32 = colorref(245, 240, 232);
 /// Warm apricot-terracotta active/selected pill (`#F7EAE4`).
 pub const BG_ACTIVE_PILL: u32 = colorref(247, 234, 228);
+/// Soft inset container for segmented controls and subtle badges (`#F3EFE8`).
+pub const BG_SEGMENT_TRACK: u32 = colorref(241, 236, 229);
+/// Warm slider / switch inactive track (`#DDD5C9`).
+pub const TRACK_INACTIVE: u32 = colorref(221, 213, 201);
 /// Subtle warm border for popups & cards (`#E7E1D8`).
 pub const BORDER_SUBTLE: u32 = colorref(231, 225, 216);
 /// Stronger warm border for buttons & controls (`#D6CEC3`).
@@ -46,6 +50,14 @@ pub const ACCENT_HOVER: u32 = colorref(166, 70, 38);
 pub const ACCENT_SOFT_TEXT: u32 = colorref(158, 65, 34);
 /// Pure white text on solid accent buttons (`#FFFFFF`).
 pub const TEXT_ON_ACCENT: u32 = colorref(255, 255, 255);
+
+/// Semantic status pill tokens (sage green for ready, warm amber for warning/OEM).
+pub const STATUS_OK_BG: u32 = colorref(235, 245, 237);
+pub const STATUS_OK_DOT: u32 = colorref(46, 128, 76);
+pub const STATUS_OK_TEXT: u32 = colorref(36, 102, 60);
+pub const STATUS_WARN_BG: u32 = colorref(252, 241, 222);
+pub const STATUS_WARN_DOT: u32 = colorref(194, 114, 30);
+pub const STATUS_WARN_TEXT: u32 = colorref(148, 82, 18);
 
 /// Semantic chart colors harmonized with the warm paper palette.
 pub const CHART_CPU: u32 = colorref(200, 75, 49);
