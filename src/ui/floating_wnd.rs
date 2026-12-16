@@ -36,7 +36,7 @@ mod win {
     const MF_MAIN_WND: i32 = 0;
     use crate::skin::SkinFile;
     use crate::ui::render::{LayeredSurface, create_font_from_info, delete_font};
-    use crate::win32::{current_module, get_window_dpi, scale_dpi, to_wide};
+    use crate::win32::{current_module, get_window_dpi, load_app_icon, scale_dpi, to_wide};
 
     const FLOATING_CLASS: &str = "TrafficMonitorRsFloatingWnd";
     const HTCAPTION: usize = 2;
@@ -110,6 +110,7 @@ mod win {
                 style: CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS,
                 lpfnWndProc: Some(floating_wnd_proc),
                 hInstance: hinst.into(),
+                hIcon: load_app_icon(),
                 hCursor: cursor,
                 hbrBackground: HBRUSH::default(),
                 lpszClassName: PCWSTR(class_w.as_ptr()),
@@ -129,7 +130,7 @@ mod win {
             }
 
             let (w, h) = skin.scaled_window_size(cfg.floating.show_more_info, 96);
-            let title_w = to_wide("TrafficMonitor");
+            let title_w = to_wide("FlowEC");
             // SAFETY: Creating layered popup window.
             let hwnd = unsafe {
                 CreateWindowExW(

@@ -67,15 +67,15 @@ jobs:
       - name: Package portable bundle
         shell: pwsh
         run: |
-          $dist = "dist/traffic-monitor-ecc-windows-x86_64"
+          $dist = "dist/FlowEC-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           New-Item -ItemType Directory -Force -Path "$dist/plugins" | Out-Null
-          Copy-Item "target/x86_64-pc-windows-msvc/release/traffic-monitor.exe" "$dist/"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/FlowEC.exe" "$dist/"
           Copy-Item -Recurse "assets/skins" "$dist/skins"
           Copy-Item -Recurse "assets/language" "$dist/language"
           Copy-Item -Recurse "assets/pawnio" "$dist/pawnio"
           Copy-Item "README.md" "$dist/"
-          Compress-Archive -Path "$dist/*" -DestinationPath "dist/traffic-monitor-ecc-windows-x86_64.zip" -Force
+          Compress-Archive -Path "$dist/*" -DestinationPath "dist/FlowEC-windows-x86_64.zip" -Force
 
       - name: Build Windows installer (Inno Setup)
         shell: pwsh
@@ -92,9 +92,9 @@ jobs:
           $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
           $isccArgs = @(
             "/DMyAppVersion=$ver",
-            "/DSourceDir=..\dist\traffic-monitor-ecc-windows-x86_64",
+            "/DSourceDir=..\dist\FlowEC-windows-x86_64",
             "/DOutputDir=..\dist",
-            "/DOutputBaseFilename=TrafficMonitor-ECC-Setup-x64"
+            "/DOutputBaseFilename=FlowEC-Setup-x64"
           )
           if (Test-Path $zhIsl) { $isccArgs += "/DUseZhCn=1" }
           $isccArgs += "installer\TrafficMonitorECC.iss"
@@ -104,9 +104,9 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: traffic-monitor-ecc-windows-x86_64
+          name: FlowEC-windows-x86_64
           path: |
-            dist/TrafficMonitor-ECC-Setup-x64.exe
-            dist/traffic-monitor-ecc-windows-x86_64.zip
-            target/x86_64-pc-windows-msvc/release/traffic-monitor.exe
+            dist/FlowEC-Setup-x64.exe
+            dist/FlowEC-windows-x86_64.zip
+            target/x86_64-pc-windows-msvc/release/FlowEC.exe
           retention-days: 14

@@ -68,7 +68,8 @@ mod app {
     };
     use crate::win32::{
         current_module, get_window_dpi, is_foreground_fullscreen, is_system_light_theme,
-        open_task_manager, open_url_or_file, to_wide, trim_working_set, windows_theme_color,
+        load_app_icon, open_task_manager, open_url_or_file, to_wide, trim_working_set,
+        windows_theme_color,
     };
 
     const CONTROLLER_CLASS: &str = "TrafficMonitorRsController";
@@ -118,6 +119,7 @@ mod app {
         let wc = WNDCLASSW {
             lpfnWndProc: Some(controller_wnd_proc),
             hInstance: hinst.into(),
+            hIcon: load_app_icon(),
             lpszClassName: PCWSTR(class_w.as_ptr()),
             ..Default::default()
         };
@@ -126,7 +128,7 @@ mod app {
             let _ = RegisterClassW(&wc);
         }
 
-        let title_w = to_wide("TrafficMonitorRS");
+        let title_w = to_wide("FlowEC");
         // SAFETY: Creating hidden message-only controller window.
         let hwnd = unsafe {
             CreateWindowExW(

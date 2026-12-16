@@ -3,6 +3,16 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/TrafficMonitor.rc");
     println!("cargo:rerun-if-changed=assets/resource.h");
     println!("cargo:rerun-if-changed=assets/res");
+    for icon in [
+        "assets/res/TrafficMonitor.ico",
+        "assets/res/notifyicon.ico",
+        "assets/res/notifyicon2.ico",
+        "assets/res/notifyicon3.ico",
+        "assets/res/notifyicon4.ico",
+        "assets/res/notifyicon5.ico",
+    ] {
+        println!("cargo:rerun-if-changed={icon}");
+    }
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let _ = embed_resource::compile("assets/TrafficMonitor.rc", embed_resource::NONE);

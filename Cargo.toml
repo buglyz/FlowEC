@@ -1,13 +1,13 @@
 [package]
-name = "traffic-monitor-ecc"
-version = "0.1.0"
+name = "flowec"
+version = "0.2.0"
 edition = "2024"
-description = "TrafficMonitor-RS with native Rust ECC fan controller for Hasee QNLXS/NL5 (PawnIO)."
+description = "FlowEC — Pure Rust Windows taskbar system monitor & ACPI EC fan controller for Hasee QNLXS/NL5 (PawnIO)."
 license = "MIT"
 repository = "https://github.com/buglyz/traffic-monitor-ecc"
 
 [[bin]]
-name = "traffic-monitor"
+name = "FlowEC"
 path = "src/main.rs"
 
 [dependencies]

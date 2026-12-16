@@ -35,7 +35,7 @@ pub mod helpers {
     use windows::core::PWSTR;
 
     use crate::i18n::translate_dialog;
-    use crate::win32::{load_app_icon, to_wide};
+    use crate::win32::{load_app_icon, load_small_app_icon, to_wide};
 
     pub const BST_UNCHECKED_U: usize = 0;
     pub const BST_CHECKED_U: usize = 1;
@@ -44,21 +44,27 @@ pub mod helpers {
     pub fn init_rc_dialog(hwnd: HWND) {
         translate_dialog(hwnd);
         crate::ui::dialogs::modern_chrome::apply_modern_dialog_theme(hwnd, &[]);
-        let icon = load_app_icon();
-        if !icon.0.is_null() {
-            // SAFETY: Setting dialog titlebar icons.
+        let big_icon = load_app_icon();
+        let small_icon = load_small_app_icon();
+        if !small_icon.0.is_null() {
+            // SAFETY: Setting crisp DPI-matched small titlebar icon.
             unsafe {
                 let _ = SendMessageW(
                     hwnd,
                     WM_SETICON,
                     WPARAM(ICON_SMALL as usize),
-                    LPARAM(icon.0 as isize),
+                    LPARAM(small_icon.0 as isize),
                 );
+            }
+        }
+        if !big_icon.0.is_null() {
+            // SAFETY: Setting crisp DPI-matched large taskbar/Alt+Tab icon.
+            unsafe {
                 let _ = SendMessageW(
                     hwnd,
                     WM_SETICON,
                     WPARAM(ICON_BIG as usize),
-                    LPARAM(icon.0 as isize),
+                    LPARAM(big_icon.0 as isize),
                 );
             }
         }

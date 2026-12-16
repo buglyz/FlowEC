@@ -1,29 +1,29 @@
-﻿; TrafficMonitor-ECC Inno Setup 6 Installer Script
+﻿; FlowEC Inno Setup 6 Installer Script
 ; Builds a single click-to-install Windows x64 setup executable.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "0.2.0"
 #endif
 #ifndef SourceDir
-  #define SourceDir "..\dist\traffic-monitor-ecc-windows-x86_64"
+  #define SourceDir "..\dist\FlowEC-windows-x86_64"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\dist"
 #endif
 #ifndef OutputBaseFilename
-  #define OutputBaseFilename "TrafficMonitor-ECC-Setup-x64"
+  #define OutputBaseFilename "FlowEC-Setup-x64"
 #endif
 
 [Setup]
 AppId={{8E5F2A71-4D2B-4B94-B91C-7F9A21C58E30}
-AppName=TrafficMonitor-ECC
+AppName=FlowEC
 AppVersion={#MyAppVersion}
-AppVerName=TrafficMonitor-ECC {#MyAppVersion}
+AppVerName=FlowEC {#MyAppVersion}
 AppPublisher=buglyz
 AppPublisherURL=https://github.com/buglyz/traffic-monitor-ecc
 AppSupportURL=https://github.com/buglyz/traffic-monitor-ecc/issues
-DefaultDirName={autopf}\TrafficMonitorECC
-DefaultGroupName=TrafficMonitor-ECC
+DefaultDirName={autopf}\FlowEC
+DefaultGroupName=FlowEC
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
@@ -31,7 +31,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
 SetupIconFile=..\assets\res\TrafficMonitor.ico
-UninstallDisplayIcon={app}\traffic-monitor.exe
+UninstallDisplayIcon={app}\FlowEC.exe
+ChangesAssociations=yes
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -55,17 +56,18 @@ Name: "{app}\plugins"
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\TrafficMonitor-ECC"; Filename: "{app}\traffic-monitor.exe"
-Name: "{autodesktop}\TrafficMonitor-ECC"; Filename: "{app}\traffic-monitor.exe"; Tasks: desktopicon
+Name: "{autoprograms}\FlowEC"; Filename: "{app}\FlowEC.exe"
+Name: "{autodesktop}\FlowEC"; Filename: "{app}\FlowEC.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\traffic-monitor.exe"; Description: "立即启动 TrafficMonitor-ECC"; Flags: nowait postinstall skipifsilent shellexec
+Filename: "{app}\FlowEC.exe"; Description: "立即启动 FlowEC"; Flags: nowait postinstall skipifsilent shellexec
 
 [Code]
 procedure StopRunningApp();
 var
   ResultCode: Integer;
 begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM FlowEC.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM traffic-monitor.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(400);
 end;
@@ -73,6 +75,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopRunningApp();
+  DeleteFile(ExpandConstant('{autodesktop}\TrafficMonitor-ECC.lnk'));
   Result := '';
 end;
 

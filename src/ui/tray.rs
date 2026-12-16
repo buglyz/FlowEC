@@ -67,7 +67,7 @@ mod win {
                 installed: false,
             };
             if cfg.general.show_notify_icon {
-                tray.install("TrafficMonitor");
+                tray.install("FlowEC");
             }
             tray
         }

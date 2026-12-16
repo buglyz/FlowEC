@@ -21,8 +21,9 @@ use windows::Win32::UI::Controls::Dialogs::{
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DI_NORMAL, DestroyIcon, DrawIconEx, HICON, HMENU, IMAGE_BITMAP, IMAGE_ICON, LR_DEFAULTCOLOR,
-    LR_SHARED, LoadImageW, MENUITEMINFOW, MIIM_BITMAP, SW_SHOWNORMAL, SetMenuItemInfoW,
+    DI_NORMAL, DestroyIcon, DrawIconEx, GetSystemMetrics, HICON, HMENU, IMAGE_BITMAP, IMAGE_ICON,
+    LR_DEFAULTCOLOR, LR_SHARED, LoadImageW, MENUITEMINFOW, MIIM_BITMAP, SM_CXICON, SM_CXSMICON,
+    SM_CYICON, SM_CYSMICON, SW_SHOWNORMAL, SetMenuItemInfoW,
 };
 use windows::core::PCWSTR;
 
@@ -63,10 +64,28 @@ pub fn load_icon_resource(id: u16, cx: i32, cy: i32) -> Option<HICON> {
 }
 
 pub fn load_app_icon() -> HICON {
-    load_icon_resource(IDR_MAINFRAME, 32, 32).unwrap_or_default()
+    // SAFETY: Querying system large icon dimensions for crisp DPI-matched app icon.
+    let (cx, cy) = unsafe {
+        (
+            GetSystemMetrics(SM_CXICON).max(32),
+            GetSystemMetrics(SM_CYICON).max(32),
+        )
+    };
+    load_icon_resource(IDR_MAINFRAME, cx, cy).unwrap_or_default()
 }
 
-/// Direct port of upstream 5 tray icons + light/dark auto-adaptation.
+pub fn load_small_app_icon() -> HICON {
+    // SAFETY: Querying system small icon dimensions for crisp DPI-matched titlebar/tray icon.
+    let (cx, cy) = unsafe {
+        (
+            GetSystemMetrics(SM_CXSMICON).max(16),
+            GetSystemMetrics(SM_CYSMICON).max(16),
+        )
+    };
+    load_icon_resource(IDR_MAINFRAME, cx, cy).unwrap_or_default()
+}
+
+/// Direct port of upstream 5 tray icons + light/dark auto-adaptation at native system tray DPI.
 pub fn load_notify_icon(selected: u8, auto_adapt: bool, is_light_theme: bool) -> HICON {
     let effective_idx = if auto_adapt && (selected == 0 || selected == 4) {
         if is_light_theme { 4 } else { 0 }
@@ -80,8 +99,15 @@ pub fn load_notify_icon(selected: u8, auto_adapt: bool, is_light_theme: bool) ->
         3 => IDI_NOFITY_ICON4,
         _ => IDI_NOTIFY_ICON5,
     };
-    load_icon_resource(id, 16, 16)
-        .or_else(|| load_icon_resource(IDR_MAINFRAME, 16, 16))
+    // SAFETY: Loading notification icon at exact DPI-scaled small icon size.
+    let (cx, cy) = unsafe {
+        (
+            GetSystemMetrics(SM_CXSMICON).max(16),
+            GetSystemMetrics(SM_CYSMICON).max(16),
+        )
+    };
+    load_icon_resource(id, cx, cy)
+        .or_else(|| load_icon_resource(IDR_MAINFRAME, cx, cy))
         .unwrap_or_default()
 }
 

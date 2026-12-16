@@ -34,14 +34,14 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
-          $bundle = "dist/traffic-monitor-ecc-$tag-windows-x86_64"
+          $bundle = "dist/FlowEC-$tag-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $bundle | Out-Null
-          Copy-Item "target/x86_64-pc-windows-msvc/release/traffic-monitor.exe" "$bundle/"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/FlowEC.exe" "$bundle/"
           Copy-Item -Recurse "assets/skins" "$bundle/skins"
           Copy-Item -Recurse "assets/language" "$bundle/language"
           Copy-Item -Recurse "assets/pawnio" "$bundle/pawnio"
           Copy-Item "README.md" "$bundle/"
-          Compress-Archive -Path "$bundle/*" -DestinationPath "dist/traffic-monitor-ecc-$tag-windows-x86_64.zip" -Force
+          Compress-Archive -Path "$bundle/*" -DestinationPath "dist/FlowEC-$tag-windows-x86_64.zip" -Force
 
       - name: Build Windows installer (Inno Setup)
         shell: pwsh
@@ -59,9 +59,9 @@ jobs:
           }
           $isccArgs = @(
             "/DMyAppVersion=$ver",
-            "/DSourceDir=..\dist\traffic-monitor-ecc-$tag-windows-x86_64",
+            "/DSourceDir=..\dist\FlowEC-$tag-windows-x86_64",
             "/DOutputDir=..\dist",
-            "/DOutputBaseFilename=TrafficMonitor-ECC-$tag-Setup-x64"
+            "/DOutputBaseFilename=FlowEC-$tag-Setup-x64"
           )
           if (Test-Path $zhIsl) { $isccArgs += "/DUseZhCn=1" }
           $isccArgs += "installer\TrafficMonitorECC.iss"
@@ -73,6 +73,6 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            dist/TrafficMonitor-ECC-*-Setup-x64.exe
-            dist/traffic-monitor-ecc-*-windows-x86_64.zip
-            target/x86_64-pc-windows-msvc/release/traffic-monitor.exe
+            dist/FlowEC-*-Setup-x64.exe
+            dist/FlowEC-*-windows-x86_64.zip
+            target/x86_64-pc-windows-msvc/release/FlowEC.exe

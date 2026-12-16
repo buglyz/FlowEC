@@ -695,15 +695,11 @@ mod win {
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
-                set_dlg_text(
-                    hwnd,
-                    IDC_STATIC_VERSION,
-                    "TrafficMonitor (Rust Edition) V1.85.1-rs",
-                );
+                set_dlg_text(hwnd, IDC_STATIC_VERSION, "FlowEC v0.2.0");
                 set_dlg_text(
                     hwnd,
                     IDC_STATIC_COPYRIGHT,
-                    "Direct Rust port of zhongyang219/TrafficMonitor (MIT)",
+                    "纯 Rust 系统监控与 ACPI EC 风扇控制（原 TrafficMonitor-ECC · MIT）",
                 );
                 make_static_clickable(hwnd, IDC_STATIC_GITHUB);
                 make_static_clickable(hwnd, IDC_STATIC_GITEE);
