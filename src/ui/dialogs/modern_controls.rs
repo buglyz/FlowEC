@@ -293,9 +293,10 @@ unsafe extern "system" fn modern_ctrl_proc(
         }
         WM_PAINT => {
             let snap = CTRL_SUBS.with(|map| {
-                map.try_borrow()
-                    .ok()
-                    .and_then(|g| g.get(&key).map(|s| (s.kind, s.bg_color, s.hovered, s.pressed)))
+                map.try_borrow().ok().and_then(|g| {
+                    g.get(&key)
+                        .map(|s| (s.kind, s.bg_color, s.hovered, s.pressed))
+                })
             });
             if let Some((kind, bg_color, hovered, pressed)) = snap {
                 match kind {
@@ -681,12 +682,11 @@ unsafe extern "system" fn modern_trackbar_proc(
                 })
                 .unwrap_or((BG_SURFACE, false));
             let (min_v, max_v, pos) = unsafe {
-                let mn = CallWindowProcW(orig, hwnd, TBM_GETRANGEMIN_MSG, WPARAM(0), LPARAM(0)).0
-                    as i32;
-                let mx = CallWindowProcW(orig, hwnd, TBM_GETRANGEMAX_MSG, WPARAM(0), LPARAM(0)).0
-                    as i32;
-                let p =
-                    CallWindowProcW(orig, hwnd, TBM_GETPOS_MSG, WPARAM(0), LPARAM(0)).0 as i32;
+                let mn =
+                    CallWindowProcW(orig, hwnd, TBM_GETRANGEMIN_MSG, WPARAM(0), LPARAM(0)).0 as i32;
+                let mx =
+                    CallWindowProcW(orig, hwnd, TBM_GETRANGEMAX_MSG, WPARAM(0), LPARAM(0)).0 as i32;
+                let p = CallWindowProcW(orig, hwnd, TBM_GETPOS_MSG, WPARAM(0), LPARAM(0)).0 as i32;
                 (mn, mx.max(mn + 1), p)
             };
             paint_modern_trackbar(hwnd, bg_color, hovered, min_v, max_v, pos);
@@ -742,7 +742,18 @@ fn paint_modern_trackbar(
                 let tx = x0 + (x1 - x0) * ratio;
 
                 let buf = dib.pixels_mut();
-                fill_rounded_rect(buf, w, h, x0, ty0, x1, ty1, track_h * 0.5, TRACK_INACTIVE, 255);
+                fill_rounded_rect(
+                    buf,
+                    w,
+                    h,
+                    x0,
+                    ty0,
+                    x1,
+                    ty1,
+                    track_h * 0.5,
+                    TRACK_INACTIVE,
+                    255,
+                );
                 let active_col = if !enabled {
                     BORDER_STRONG
                 } else if hovered {
@@ -755,7 +766,16 @@ fn paint_modern_trackbar(
                 }
 
                 // Soft shadow + white circular knob + terracotta accent ring
-                fill_circle(buf, w, h, tx, cy + f(1.0), thumb_r + f(1.0), SHADOW_TINT, 34);
+                fill_circle(
+                    buf,
+                    w,
+                    h,
+                    tx,
+                    cy + f(1.0),
+                    thumb_r + f(1.0),
+                    SHADOW_TINT,
+                    34,
+                );
                 fill_circle(buf, w, h, tx, cy, thumb_r, BG_SURFACE, 255);
                 stroke_circle(buf, w, h, tx, cy, thumb_r, f(2.0), active_col, 255);
 

@@ -404,15 +404,51 @@ mod win {
         let is_curve_tab = chart_tab == ChartTab::Curve;
 
         // Curve mode controls
-        place_combo(dlg, IDC_FAN_PRESET_COMBO, layout.preset_combo_rc, drop_h, is_curve_mode);
-        place_ctrl(dlg, IDC_FAN_PRESET_SAVE_BTN, layout.save_btn_rc, is_curve_mode);
-        place_ctrl(dlg, IDC_FAN_PRESET_ADD_BTN, layout.add_btn_rc, is_curve_mode);
-        place_ctrl(dlg, IDC_FAN_PRESET_AUX_BTN, layout.aux_btn_rc, is_curve_mode);
+        place_combo(
+            dlg,
+            IDC_FAN_PRESET_COMBO,
+            layout.preset_combo_rc,
+            drop_h,
+            is_curve_mode,
+        );
+        place_ctrl(
+            dlg,
+            IDC_FAN_PRESET_SAVE_BTN,
+            layout.save_btn_rc,
+            is_curve_mode,
+        );
+        place_ctrl(
+            dlg,
+            IDC_FAN_PRESET_ADD_BTN,
+            layout.add_btn_rc,
+            is_curve_mode,
+        );
+        place_ctrl(
+            dlg,
+            IDC_FAN_PRESET_AUX_BTN,
+            layout.aux_btn_rc,
+            is_curve_mode,
+        );
 
         // Target mode controls
-        place_ctrl(dlg, IDC_FAN_TARGET_TEMP_EDIT, layout.t_temp_edit_rc, is_target_mode);
-        place_ctrl(dlg, IDC_FAN_TARGET_HYST_EDIT, layout.t_hyst_edit_rc, is_target_mode);
-        place_ctrl(dlg, IDC_FAN_TARGET_KP_EDIT, layout.t_kp_edit_rc, is_target_mode);
+        place_ctrl(
+            dlg,
+            IDC_FAN_TARGET_TEMP_EDIT,
+            layout.t_temp_edit_rc,
+            is_target_mode,
+        );
+        place_ctrl(
+            dlg,
+            IDC_FAN_TARGET_HYST_EDIT,
+            layout.t_hyst_edit_rc,
+            is_target_mode,
+        );
+        place_ctrl(
+            dlg,
+            IDC_FAN_TARGET_KP_EDIT,
+            layout.t_kp_edit_rc,
+            is_target_mode,
+        );
 
         // Strategy combo shared by Curve and Target modes
         let strat_rc = if is_curve_mode {
@@ -429,13 +465,33 @@ mod win {
         );
 
         // Manual slider
-        place_ctrl(dlg, IDC_FAN_MANUAL_SLIDER, layout.manual_slider_rc, is_manual_mode);
+        place_ctrl(
+            dlg,
+            IDC_FAN_MANUAL_SLIDER,
+            layout.manual_slider_rc,
+            is_manual_mode,
+        );
 
         // Chart card controls
-        place_ctrl(dlg, IDC_FAN_RESET_CURVE_BTN, layout.reset_curve_btn_rc, is_curve_tab);
+        place_ctrl(
+            dlg,
+            IDC_FAN_RESET_CURVE_BTN,
+            layout.reset_curve_btn_rc,
+            is_curve_tab,
+        );
         for i in 0..CURVE_POINTS {
-            place_ctrl(dlg, PT_TEMP_IDS[i], layout.curve_pt_rows[i].temp_rc, is_curve_tab);
-            place_ctrl(dlg, PT_SPEED_IDS[i], layout.curve_pt_rows[i].speed_rc, is_curve_tab);
+            place_ctrl(
+                dlg,
+                PT_TEMP_IDS[i],
+                layout.curve_pt_rows[i].temp_rc,
+                is_curve_tab,
+            );
+            place_ctrl(
+                dlg,
+                PT_SPEED_IDS[i],
+                layout.curve_pt_rows[i].speed_rc,
+                is_curve_tab,
+            );
         }
 
         place_hwnd(curve_hwnd, layout.curve_canvas_rc, is_curve_tab);
@@ -574,11 +630,8 @@ mod win {
         if unsafe { GetClientRect(dlg, &mut rc) }.is_err() {
             return;
         }
-        let layout = FanDashLayout::compute(
-            rc.right - rc.left,
-            rc.bottom - rc.top,
-            get_window_dpi(dlg),
-        );
+        let layout =
+            FanDashLayout::compute(rc.right - rc.left, rc.bottom - rc.top, get_window_dpi(dlg));
         let (needs_track, changed) = FAN_TAB
             .try_with(|c| {
                 if let Ok(mut g) = c.try_borrow_mut()
@@ -615,11 +668,8 @@ mod win {
         if unsafe { GetClientRect(dlg, &mut rc) }.is_err() {
             return;
         }
-        let layout = FanDashLayout::compute(
-            rc.right - rc.left,
-            rc.bottom - rc.top,
-            get_window_dpi(dlg),
-        );
+        let layout =
+            FanDashLayout::compute(rc.right - rc.left, rc.bottom - rc.top, get_window_dpi(dlg));
 
         let hit = FAN_TAB
             .try_with(|c| {
@@ -1554,13 +1604,16 @@ mod win {
             assert!(layout.kpi_cards[0].bottom < layout.mode_card.top);
             assert!(layout.mode_card.bottom < layout.chart_card.top);
             assert!(layout.chart_card.bottom <= 560);
-            assert!(layout.hit_test(
-                (layout.mode_segs[1].left + layout.mode_segs[1].right) / 2,
-                (layout.mode_segs[1].top + layout.mode_segs[1].bottom) / 2,
-                FanMode::Curve,
-                ChartTab::Curve,
-            )
-            .is_some());
+            assert!(
+                layout
+                    .hit_test(
+                        (layout.mode_segs[1].left + layout.mode_segs[1].right) / 2,
+                        (layout.mode_segs[1].top + layout.mode_segs[1].bottom) / 2,
+                        FanMode::Curve,
+                        ChartTab::Curve,
+                    )
+                    .is_some()
+            );
         }
     }
 }

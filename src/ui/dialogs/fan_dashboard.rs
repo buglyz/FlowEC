@@ -418,13 +418,7 @@ impl FanDashLayout {
         }
     }
 
-    pub fn hit_test(
-        &self,
-        x: i32,
-        y: i32,
-        mode: FanMode,
-        chart_tab: ChartTab,
-    ) -> Option<DashHit> {
+    pub fn hit_test(&self, x: i32, y: i32, mode: FanMode, chart_tab: ChartTab) -> Option<DashHit> {
         if pt_in_rect(self.oem_hit_rc, x, y) {
             return Some(DashHit::OemToggle);
         }
@@ -560,13 +554,21 @@ pub fn paint_fan_dashboard(
         (
             "CPU 温度",
             snap.cpu_text.as_str(),
-            if snap.cpu_hot { CHART_CPU } else { TEXT_PRIMARY },
+            if snap.cpu_hot {
+                CHART_CPU
+            } else {
+                TEXT_PRIMARY
+            },
             f(21.0),
         ),
         (
             "GPU 温度",
             snap.gpu_text.as_str(),
-            if snap.gpu_hot { CHART_CPU } else { TEXT_PRIMARY },
+            if snap.gpu_hot {
+                CHART_CPU
+            } else {
+                TEXT_PRIMARY
+            },
             f(21.0),
         ),
         (
@@ -579,7 +581,12 @@ pub fn paint_fan_dashboard(
             },
             f(21.0),
         ),
-        ("双风扇转速 (RPM)", snap.rpm_text.as_str(), TEXT_PRIMARY, f(17.5)),
+        (
+            "双风扇转速 (RPM)",
+            snap.rpm_text.as_str(),
+            TEXT_PRIMARY,
+            f(17.5),
+        ),
     ];
     for (idx, (label, val, val_col, val_px)) in kpi_data.iter().enumerate() {
         let cr = layout.kpi_cards[idx];

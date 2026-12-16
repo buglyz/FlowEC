@@ -82,11 +82,7 @@ pub fn style_dialog_children_on_surface(hwnd: HWND, primary_button_ids: &[u16], 
     style_dialog_children_with_bg(hwnd, primary_button_ids, Some(bg_color));
 }
 
-fn style_dialog_children_with_bg(
-    hwnd: HWND,
-    primary_button_ids: &[u16],
-    forced_bg: Option<u32>,
-) {
+fn style_dialog_children_with_bg(hwnd: HWND, primary_button_ids: &[u16], forced_bg: Option<u32>) {
     let group_rects = if forced_bg.is_none() {
         collect_visible_groupbox_rects(hwnd)
     } else {
@@ -263,7 +259,19 @@ fn paint_warm_card_backdrop(hwnd: HWND, hdc: HDC) {
             let y1 = (gr.bottom as f32).min(h as f32 - 0.5);
             if x1 - x0 > 12.0 && y1 - y0 > 12.0 {
                 fill_rounded_rect(buf, w, h, x0, y0, x1, y1, radius, BG_SURFACE, 255);
-                stroke_rounded_rect(buf, w, h, x0, y0, x1, y1, radius, f(1.0), BORDER_SUBTLE, 255);
+                stroke_rounded_rect(
+                    buf,
+                    w,
+                    h,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    radius,
+                    f(1.0),
+                    BORDER_SUBTLE,
+                    255,
+                );
             }
         }
         dib.blit(hdc);

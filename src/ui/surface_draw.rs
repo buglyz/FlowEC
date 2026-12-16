@@ -502,8 +502,26 @@ pub fn draw_icon_sliders(buf: &mut [u8], w: i32, h: i32, cx: f32, cy: f32, size:
     let t = (size * 0.11).max(1.2);
     let y_top = cy - size * 0.22;
     let y_bot = cy + size * 0.22;
-    draw_aa_line(buf, w, h, (cx - half, y_top), (cx + half, y_top), t, col, 230);
-    draw_aa_line(buf, w, h, (cx - half, y_bot), (cx + half, y_bot), t, col, 230);
+    draw_aa_line(
+        buf,
+        w,
+        h,
+        (cx - half, y_top),
+        (cx + half, y_top),
+        t,
+        col,
+        230,
+    );
+    draw_aa_line(
+        buf,
+        w,
+        h,
+        (cx - half, y_bot),
+        (cx + half, y_bot),
+        t,
+        col,
+        230,
+    );
     let kr = (size * 0.14).max(2.0);
     fill_circle(buf, w, h, cx - size * 0.14, y_top, kr, col, 255);
     fill_circle(buf, w, h, cx + size * 0.18, y_bot, kr, col, 255);
@@ -517,10 +535,46 @@ pub fn draw_icon_fan(buf: &mut [u8], w: i32, h: i32, cx: f32, cy: f32, size: f32
     stroke_circle(buf, w, h, cx, cy, r, t, col, 235);
     let arm = r * 0.68;
     let bt = (size * 0.13).max(1.4);
-    draw_aa_line(buf, w, h, (cx, cy), (cx + arm * 0.35, cy - arm), bt, col, 255);
-    draw_aa_line(buf, w, h, (cx, cy), (cx + arm, cy + arm * 0.35), bt, col, 255);
-    draw_aa_line(buf, w, h, (cx, cy), (cx - arm * 0.35, cy + arm), bt, col, 255);
-    draw_aa_line(buf, w, h, (cx, cy), (cx - arm, cy - arm * 0.35), bt, col, 255);
+    draw_aa_line(
+        buf,
+        w,
+        h,
+        (cx, cy),
+        (cx + arm * 0.35, cy - arm),
+        bt,
+        col,
+        255,
+    );
+    draw_aa_line(
+        buf,
+        w,
+        h,
+        (cx, cy),
+        (cx + arm, cy + arm * 0.35),
+        bt,
+        col,
+        255,
+    );
+    draw_aa_line(
+        buf,
+        w,
+        h,
+        (cx, cy),
+        (cx - arm * 0.35, cy + arm),
+        bt,
+        col,
+        255,
+    );
+    draw_aa_line(
+        buf,
+        w,
+        h,
+        (cx, cy),
+        (cx - arm, cy - arm * 0.35),
+        bt,
+        col,
+        255,
+    );
     fill_circle(buf, w, h, cx, cy, (size * 0.11).max(1.6), col, 255);
 }
 
