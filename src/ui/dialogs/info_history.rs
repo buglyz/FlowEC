@@ -738,7 +738,7 @@ mod win {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 match id {
                     IDC_STATIC_GITHUB => {
-                        open_url_or_file("https://github.com/zhongyang219/TrafficMonitor");
+                        open_url_or_file("https://github.com/buglyz/FlowEC");
                         1
                     }
                     IDC_STATIC_GITEE => {

@@ -775,7 +775,7 @@ mod app {
                     "https://github.com/zhongyang219/TrafficMonitor/blob/master/UpdateLog/update_log.md",
                 ),
                 ID_CHECK_UPDATE => {
-                    open_url_or_file("https://github.com/buglyz/traffic-monitor-ecc/releases")
+                    open_url_or_file("https://github.com/buglyz/FlowEC/releases")
                 }
                 ID_APP_ABOUT => show_about_dialog(self.hwnd),
                 ID_APP_EXIT => {

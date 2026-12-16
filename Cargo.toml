@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2024"
 description = "FlowEC — Pure Rust Windows taskbar system monitor & ACPI EC fan controller for Hasee QNLXS/NL5 (PawnIO)."
 license = "MIT"
-repository = "https://github.com/buglyz/traffic-monitor-ecc"
+repository = "https://github.com/buglyz/FlowEC"
 
 [[bin]]
 name = "FlowEC"

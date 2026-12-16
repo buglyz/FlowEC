@@ -8,7 +8,7 @@
 
 面向神舟 **QNLXS / NL5** 平台，将 [buglyz/ecc](https://github.com/buglyz/ecc) 使用纯 Rust 完整重写并深度融合 [buglyz/traffic-monitor-rs](https://github.com/buglyz/traffic-monitor-rs) 的一体化监控与温控工具——兼顾**网络流量（Network Flow）**与**散热气流（Airflow）**的实时感知与闭环控制。
 
-> 下载最新版：[Releases](https://github.com/buglyz/traffic-monitor-ecc/releases/latest)
+> 下载最新版：[Releases](https://github.com/buglyz/FlowEC/releases/latest)
 
 ## 界面预览
 
@@ -52,4 +52,4 @@
 
 1. Windows 10 / 11（x64），管理员权限运行。
 2. 已安装 **PawnIO 2.x** 驱动（`winget install namazso.PawnIO`）。
-3. **安装包一键安装（推荐）**：从 [Releases](https://github.com/buglyz/traffic-monitor-ecc/releases/latest) 下载 `FlowEC-*-Setup-x64.exe`，双击安装即可自动部署程序、皮肤、语言包与 `pawnio/LpcACPIEC.bin`，并支持覆盖升级自动关闭旧进程与干净卸载。如需绿色便携版，也可下载对应 `.zip` 解压后运行 `FlowEC.exe`。
+3. **安装包一键安装（推荐）**：从 [Releases](https://github.com/buglyz/FlowEC/releases/latest) 下载 `FlowEC-*-Setup-x64.exe`，双击安装即可自动部署程序、皮肤、语言包与 `pawnio/LpcACPIEC.bin`，并支持覆盖升级自动关闭旧进程与干净卸载。如需绿色便携版，也可下载对应 `.zip` 解压后运行 `FlowEC.exe`。
