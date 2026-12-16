@@ -86,23 +86,27 @@ impl MenuSession {
         self.levels.iter().any(|lvl| lvl.hwnd == hwnd)
     }
 
-    fn cancel_timers(&mut self) {
-        if let Some(root) = self.levels.first() {
+    fn cancel_timers_for_hwnd(root_hwnd: Option<HWND>) {
+        if let Some(hwnd) = root_hwnd {
             // SAFETY: Clearing hover timers owned by the root popup window.
             unsafe {
-                let _ = KillTimer(root.hwnd, TIMER_SUBMENU_OPEN);
-                let _ = KillTimer(root.hwnd, TIMER_SUBMENU_CLOSE);
+                let _ = KillTimer(hwnd, TIMER_SUBMENU_OPEN);
+                let _ = KillTimer(hwnd, TIMER_SUBMENU_CLOSE);
             }
         }
-        self.pending_open = None;
-        self.pending_close_after = None;
     }
 
-    fn close_levels_after(&mut self, keep_idx: usize) {
+    fn clear_pending_timers(&mut self) -> Option<HWND> {
+        self.pending_open = None;
+        self.pending_close_after = None;
+        self.levels.first().map(|root| root.hwnd)
+    }
+
+    fn take_levels_after(&mut self, keep_idx: usize) -> Vec<PopupLevel> {
+        let mut removed = Vec::new();
         while self.levels.len() > keep_idx + 1 {
             if let Some(lvl) = self.levels.pop() {
-                // SAFETY: Destroying child submenu popup window.
-                let _ = unsafe { DestroyWindow(lvl.hwnd) };
+                removed.push(lvl);
             }
         }
         if let Some(lvl) = self.levels.get_mut(keep_idx)
@@ -111,61 +115,10 @@ impl MenuSession {
             lvl.open_submenu_row = None;
             lvl.repaint();
         }
+        removed
     }
 
-    fn open_submenu_for(&mut self, level_idx: usize, row_idx: usize, focus_first: bool) {
-        let Some(parent) = self.levels.get(level_idx) else {
-            return;
-        };
-        if parent.open_submenu_row == Some(row_idx) && self.levels.len() > level_idx + 1 {
-            if focus_first && let Some(child) = self.levels.get_mut(level_idx + 1) {
-                child.hovered = first_interactive_row(&child.items);
-                child.repaint();
-            }
-            return;
-        }
-        let Some(sub_items) = parent
-            .items
-            .get(row_idx)
-            .and_then(MenuItem::submenu_items)
-            .map(ToOwned::to_owned)
-        else {
-            return;
-        };
-        if sub_items.is_empty() {
-            return;
-        }
-
-        let parent_card = parent.card_screen_rect();
-        let row_top_screen = parent.origin_y + parent.layout.rows[row_idx].top;
-        let dpi = self.dpi;
-
-        self.close_levels_after(level_idx);
-
-        let sub_layout = MenuLayout::compute(&sub_items, dpi);
-        let monitor_rc = monitor_work_rect(POINT {
-            x: parent_card.right,
-            y: row_top_screen,
-        });
-        let (ox, oy) = position_submenu(&sub_layout, parent_card, row_top_screen, monitor_rc, dpi);
-
-        if let Some(mut child) = create_popup_level(sub_items, sub_layout, ox, oy, false) {
-            if focus_first {
-                child.hovered = first_interactive_row(&child.items);
-                child.repaint();
-            }
-            if let Some(parent_mut) = self.levels.get_mut(level_idx) {
-                parent_mut.open_submenu_row = Some(row_idx);
-                parent_mut.hovered = Some(row_idx);
-                parent_mut.repaint();
-            }
-            // SAFETY: Showing non-activating child submenu window so root keeps keyboard focus.
-            let _ = unsafe { ShowWindow(child.hwnd, SW_SHOWNOACTIVATE) };
-            self.levels.push(child);
-        }
-    }
-
-    fn activate_row(&mut self, level_idx: usize, row_idx: usize) {
+    fn activate_row(&mut self, level_idx: usize, row_idx: usize) -> Option<(usize, usize, bool)> {
         let action = self
             .levels
             .get(level_idx)
@@ -180,16 +133,26 @@ impl MenuSession {
         if let Some((Some(cmd), _)) = action {
             self.selected_cmd = Some(cmd);
             self.finished = true;
+            None
         } else if let Some((_, true)) = action {
-            self.cancel_timers();
-            self.open_submenu_for(level_idx, row_idx, true);
+            self.pending_open = None;
+            self.pending_close_after = None;
+            Some((level_idx, row_idx, true))
+        } else {
+            None
         }
     }
 
-    fn handle_mouse_move(&mut self, level_idx: usize, local_x: i32, local_y: i32) {
+    fn handle_mouse_move(
+        &mut self,
+        level_idx: usize,
+        local_x: i32,
+        local_y: i32,
+    ) -> MouseMoveActions {
+        let mut actions = MouseMoveActions::default();
         let (hwnd, needs_track, hit, prev_hover, is_submenu, open_row) = {
             let Some(lvl) = self.levels.get_mut(level_idx) else {
-                return;
+                return actions;
             };
             let hit = lvl
                 .layout
@@ -204,15 +167,10 @@ impl MenuSession {
         };
 
         if needs_track {
-            let mut tme = TRACKMOUSEEVENT {
-                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                dwFlags: TME_LEAVE,
-                hwndTrack: hwnd,
-                dwHoverTime: 0,
-            };
-            // SAFETY: Requesting WM_MOUSELEAVE for this popup window.
-            let _ = unsafe { TrackMouseEvent(&mut tme) };
+            actions.track_hwnd = Some(hwnd);
         }
+
+        let root_hwnd = self.levels.first().map(|r| r.hwnd);
 
         // Entering a child submenu cancels any pending close timer from the parent.
         if self
@@ -220,9 +178,7 @@ impl MenuSession {
             .is_some_and(|parent_idx| level_idx > parent_idx)
         {
             self.pending_close_after = None;
-            if let Some(root) = self.levels.first() {
-                let _ = unsafe { KillTimer(root.hwnd, TIMER_SUBMENU_CLOSE) };
-            }
+            actions.kill_close_root = root_hwnd;
         }
 
         if hit != prev_hover {
@@ -230,30 +186,27 @@ impl MenuSession {
                 lvl.hovered = hit;
                 lvl.repaint();
             }
-            if let Some(root) = self.levels.first() {
-                let root_hwnd = root.hwnd;
-                let _ = unsafe { KillTimer(root_hwnd, TIMER_SUBMENU_OPEN) };
+            if let Some(root_hwnd) = root_hwnd {
+                actions.kill_open_root = Some(root_hwnd);
                 self.pending_open = None;
 
                 if let Some(row) = hit {
                     if is_submenu {
                         self.pending_close_after = None;
-                        let _ = unsafe { KillTimer(root_hwnd, TIMER_SUBMENU_CLOSE) };
+                        actions.kill_close_root = Some(root_hwnd);
                         if open_row != Some(row) {
                             self.pending_open = Some((level_idx, row));
-                            let _ = unsafe {
-                                SetTimer(root_hwnd, TIMER_SUBMENU_OPEN, HOVER_OPEN_MS, None)
-                            };
+                            actions.set_timer =
+                                Some((root_hwnd, TIMER_SUBMENU_OPEN, HOVER_OPEN_MS));
                         }
                     } else if self.levels.len() > level_idx + 1 {
                         self.pending_close_after = Some(level_idx);
-                        let _ = unsafe {
-                            SetTimer(root_hwnd, TIMER_SUBMENU_CLOSE, HOVER_CLOSE_MS, None)
-                        };
+                        actions.set_timer = Some((root_hwnd, TIMER_SUBMENU_CLOSE, HOVER_CLOSE_MS));
                     }
                 }
             }
         }
+        actions
     }
 
     fn handle_mouse_leave(&mut self, level_idx: usize) {
@@ -266,44 +219,47 @@ impl MenuSession {
         }
     }
 
-    fn handle_timer(&mut self, timer_id: usize) {
-        if let Some(root) = self.levels.first() {
-            let _ = unsafe { KillTimer(root.hwnd, timer_id) };
-        }
-        if timer_id == TIMER_SUBMENU_OPEN {
+    fn handle_timer(&mut self, timer_id: usize) -> (Option<HWND>, TimerAction) {
+        let root_hwnd = self.levels.first().map(|r| r.hwnd);
+        let action = if timer_id == TIMER_SUBMENU_OPEN {
             if let Some((lvl_idx, row_idx)) = self.pending_open.take() {
-                self.open_submenu_for(lvl_idx, row_idx, false);
+                TimerAction::OpenSubmenu(lvl_idx, row_idx)
+            } else {
+                TimerAction::None
             }
         } else if timer_id == TIMER_SUBMENU_CLOSE
             && let Some(keep_idx) = self.pending_close_after.take()
         {
-            self.close_levels_after(keep_idx);
-        }
+            TimerAction::CloseLevels(self.take_levels_after(keep_idx))
+        } else {
+            TimerAction::None
+        };
+        (root_hwnd, action)
     }
 
-    fn handle_key_down(&mut self, vk: u16) {
+    fn handle_key_down(&mut self, vk: u16) -> KeyAction {
         let active_idx = self.levels.len().saturating_sub(1);
         if vk == VK_ESCAPE.0 {
             self.finished = true;
-            return;
+            return KeyAction::None;
         }
         if vk == VK_LEFT.0 {
             if active_idx > 0 {
-                self.cancel_timers();
-                self.close_levels_after(active_idx - 1);
-            } else {
-                self.finished = true;
+                let root = self.clear_pending_timers();
+                let removed = self.take_levels_after(active_idx - 1);
+                return KeyAction::CancelAndDestroy(root, removed);
             }
-            return;
+            self.finished = true;
+            return KeyAction::None;
         }
         if vk == VK_UP.0 || vk == VK_DOWN.0 {
-            self.cancel_timers();
+            let root = self.clear_pending_timers();
             let forward = vk == VK_DOWN.0;
             if let Some(lvl) = self.levels.get_mut(active_idx) {
                 lvl.hovered = step_interactive_row(&lvl.items, lvl.hovered, forward);
                 lvl.repaint();
             }
-            return;
+            return KeyAction::CancelTimers(root);
         }
         if vk == VK_RIGHT.0 {
             if let Some(row) = self.levels.get(active_idx).and_then(|l| l.hovered) {
@@ -312,17 +268,127 @@ impl MenuSession {
                     .get(row)
                     .is_some_and(MenuItem::has_submenu);
                 if is_sub {
-                    self.cancel_timers();
-                    self.open_submenu_for(active_idx, row, true);
+                    let root = self.clear_pending_timers();
+                    return KeyAction::CancelAndOpenSubmenu(root, active_idx, row, true);
                 }
             }
-            return;
+            return KeyAction::None;
         }
         if (vk == VK_RETURN.0 || vk == VK_SPACE.0)
             && let Some(row) = self.levels.get(active_idx).and_then(|l| l.hovered)
+            && let Some((lvl_idx, row_idx, focus_first)) = self.activate_row(active_idx, row)
         {
-            self.activate_row(active_idx, row);
+            let root = self.levels.first().map(|r| r.hwnd);
+            return KeyAction::CancelAndOpenSubmenu(root, lvl_idx, row_idx, focus_first);
         }
+        KeyAction::None
+    }
+}
+
+#[derive(Default)]
+struct MouseMoveActions {
+    track_hwnd: Option<HWND>,
+    kill_open_root: Option<HWND>,
+    kill_close_root: Option<HWND>,
+    set_timer: Option<(HWND, usize, u32)>,
+}
+
+enum TimerAction {
+    None,
+    OpenSubmenu(usize, usize),
+    CloseLevels(Vec<PopupLevel>),
+}
+
+enum KeyAction {
+    None,
+    CancelTimers(Option<HWND>),
+    CancelAndDestroy(Option<HWND>, Vec<PopupLevel>),
+    CancelAndOpenSubmenu(Option<HWND>, usize, usize, bool),
+}
+
+fn destroy_popup_levels(levels: Vec<PopupLevel>) {
+    for lvl in levels {
+        // SAFETY: Destroying popup window outside any SESSION RefCell borrow.
+        let _ = unsafe { DestroyWindow(lvl.hwnd) };
+    }
+}
+
+fn open_submenu_unlocked(level_idx: usize, row_idx: usize, focus_first: bool) {
+    let prep = SESSION.with(|c| {
+        let Ok(mut guard) = c.try_borrow_mut() else {
+            return None;
+        };
+        let s = guard.as_mut()?;
+        let parent = s.levels.get(level_idx)?;
+        if parent.open_submenu_row == Some(row_idx) && s.levels.len() > level_idx + 1 {
+            if focus_first && let Some(child) = s.levels.get_mut(level_idx + 1) {
+                child.hovered = first_interactive_row(&child.items);
+                child.repaint();
+            }
+            return None;
+        }
+        let sub_items = parent
+            .items
+            .get(row_idx)
+            .and_then(MenuItem::submenu_items)
+            .map(ToOwned::to_owned)?;
+        if sub_items.is_empty() {
+            return None;
+        }
+        let parent_card = parent.card_screen_rect();
+        let row_top_screen = parent.origin_y + parent.layout.rows[row_idx].top;
+        let dpi = s.dpi;
+        let removed = s.take_levels_after(level_idx);
+        Some((sub_items, parent_card, row_top_screen, dpi, removed))
+    });
+
+    let Some((sub_items, parent_card, row_top_screen, dpi, removed)) = prep else {
+        return;
+    };
+
+    // Destroy old child levels and create the new popup window with NO SESSION borrow held.
+    destroy_popup_levels(removed);
+
+    let sub_layout = MenuLayout::compute(&sub_items, dpi);
+    let monitor_rc = monitor_work_rect(POINT {
+        x: parent_card.right,
+        y: row_top_screen,
+    });
+    let (ox, oy) = position_submenu(&sub_layout, parent_card, row_top_screen, monitor_rc, dpi);
+    let Some(mut child) = create_popup_level(sub_items, sub_layout, ox, oy, false) else {
+        return;
+    };
+    if focus_first {
+        child.hovered = first_interactive_row(&child.items);
+        child.repaint();
+    }
+    let child_hwnd = child.hwnd;
+
+    let attached = SESSION.with(|c| {
+        let Ok(mut guard) = c.try_borrow_mut() else {
+            return false;
+        };
+        let Some(s) = guard.as_mut() else {
+            return false;
+        };
+        if s.finished || level_idx >= s.levels.len() {
+            return false;
+        }
+        if let Some(parent_mut) = s.levels.get_mut(level_idx) {
+            parent_mut.open_submenu_row = Some(row_idx);
+            parent_mut.hovered = Some(row_idx);
+            parent_mut.repaint();
+        }
+        s.levels.push(child);
+        true
+    });
+
+    if attached {
+        // SAFETY: Showing non-activating child submenu window outside SESSION borrow.
+        let _ = unsafe { ShowWindow(child_hwnd, SW_SHOWNOACTIVATE) };
+    } else {
+        // SAFETY: Cleaning up orphaned popup if session ended during creation.
+        let _ = unsafe { DestroyWindow(child_hwnd) };
     }
 }
 
@@ -333,7 +399,7 @@ thread_local! {
 /// Show a Warm Paper & Terracotta layered cascading popup menu at `anchor` and return the selected
 /// command ID if the user chose an item.
 pub fn show_modern_popup_menu(owner: HWND, anchor: POINT, items: Vec<MenuItem>) -> Option<u32> {
-    if items.is_empty() {
+    if items.is_empty() || SESSION.with(|c| c.try_borrow().is_ok_and(|g| g.is_some())) {
         return None;
     }
     register_menu_class();
@@ -405,18 +471,18 @@ pub fn show_modern_popup_menu(owner: HWND, anchor: POINT, items: Vec<MenuItem>) 
         }
     }
 
-    let selected = SESSION.with(|cell| {
-        if let Some(mut session) = cell.borrow_mut().take() {
-            session.cancel_timers();
-            while let Some(lvl) = session.levels.pop() {
-                // SAFETY: Destroying all remaining popup windows cleanly.
-                let _ = unsafe { DestroyWindow(lvl.hwnd) };
-            }
-            session.selected_cmd
-        } else {
-            None
-        }
-    });
+    // Release the SESSION RefCell borrow *before* destroying popup windows so synchronous
+    // WM_ACTIVATE(WA_INACTIVE) notifications from DestroyWindow cannot re-enter a live borrow.
+    let session_opt = SESSION.with(|cell| cell.borrow_mut().take());
+    let selected = if let Some(mut session) = session_opt {
+        let root_hwnd = session.clear_pending_timers();
+        MenuSession::cancel_timers_for_hwnd(root_hwnd);
+        let levels = std::mem::take(&mut session.levels);
+        destroy_popup_levels(levels);
+        session.selected_cmd
+    } else {
+        None
+    };
 
     if let Some(code) = saw_quit {
         // SAFETY: Preserving WM_QUIT for the outer application loop.
@@ -502,18 +568,43 @@ unsafe extern "system" fn menu_wnd_proc(
         WM_MOUSEMOVE => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            SESSION.with(|c| {
-                if let Some(s) = c.borrow_mut().as_mut()
+            let actions = SESSION.with(|c| {
+                let Ok(mut guard) = c.try_borrow_mut() else {
+                    return MouseMoveActions::default();
+                };
+                if let Some(s) = guard.as_mut()
                     && let Some(idx) = s.find_level(hwnd)
                 {
-                    s.handle_mouse_move(idx, x, y);
+                    s.handle_mouse_move(idx, x, y)
+                } else {
+                    MouseMoveActions::default()
                 }
             });
+            if let Some(track_hwnd) = actions.track_hwnd {
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: track_hwnd,
+                    dwHoverTime: 0,
+                };
+                // SAFETY: Requesting WM_MOUSELEAVE outside any SESSION borrow.
+                let _ = unsafe { TrackMouseEvent(&mut tme) };
+            }
+            if let Some(root) = actions.kill_open_root {
+                let _ = unsafe { KillTimer(root, TIMER_SUBMENU_OPEN) };
+            }
+            if let Some(root) = actions.kill_close_root {
+                let _ = unsafe { KillTimer(root, TIMER_SUBMENU_CLOSE) };
+            }
+            if let Some((root, id, delay)) = actions.set_timer {
+                let _ = unsafe { SetTimer(root, id, delay, None) };
+            }
             LRESULT(0)
         }
         WM_MOUSELEAVE => {
             SESSION.with(|c| {
-                if let Some(s) = c.borrow_mut().as_mut()
+                if let Ok(mut guard) = c.try_borrow_mut()
+                    && let Some(s) = guard.as_mut()
                     && let Some(idx) = s.find_level(hwnd)
                 {
                     s.handle_mouse_leave(idx);
@@ -524,21 +615,29 @@ unsafe extern "system" fn menu_wnd_proc(
         WM_LBUTTONUP => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            SESSION.with(|c| {
-                if let Some(s) = c.borrow_mut().as_mut()
-                    && let Some(idx) = s.find_level(hwnd)
-                    && let Some(row) = s.levels[idx].layout.hit_test_row(x, y)
-                {
-                    s.activate_row(idx, row);
-                }
+            let open_req = SESSION.with(|c| {
+                let Ok(mut guard) = c.try_borrow_mut() else {
+                    return None;
+                };
+                let s = guard.as_mut()?;
+                let idx = s.find_level(hwnd)?;
+                let row = s.levels[idx].layout.hit_test_row(x, y)?;
+                let req = s.activate_row(idx, row)?;
+                let root = s.levels.first().map(|r| r.hwnd);
+                Some((root, req))
             });
+            if let Some((root, (lvl_idx, row_idx, focus_first))) = open_req {
+                MenuSession::cancel_timers_for_hwnd(root);
+                open_submenu_unlocked(lvl_idx, row_idx, focus_first);
+            }
             LRESULT(0)
         }
         WM_LBUTTONDOWN => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
             SESSION.with(|c| {
-                if let Some(s) = c.borrow_mut().as_mut()
+                if let Ok(mut guard) = c.try_borrow_mut()
+                    && let Some(s) = guard.as_mut()
                     && let Some(idx) = s.find_level(hwnd)
                     && s.levels[idx].layout.hit_test_row(x, y).is_none()
                 {
@@ -548,20 +647,56 @@ unsafe extern "system" fn menu_wnd_proc(
             LRESULT(0)
         }
         WM_TIMER => {
-            SESSION.with(|c| {
-                if let Some(s) = c.borrow_mut().as_mut() {
-                    s.handle_timer(wparam.0);
+            let (root_hwnd, action) = SESSION.with(|c| {
+                let Ok(mut guard) = c.try_borrow_mut() else {
+                    return (None, TimerAction::None);
+                };
+                if let Some(s) = guard.as_mut() {
+                    s.handle_timer(wparam.0)
+                } else {
+                    (None, TimerAction::None)
                 }
             });
+            if let Some(root) = root_hwnd {
+                let _ = unsafe { KillTimer(root, wparam.0) };
+            }
+            match action {
+                TimerAction::None => {}
+                TimerAction::OpenSubmenu(lvl_idx, row_idx) => {
+                    open_submenu_unlocked(lvl_idx, row_idx, false);
+                }
+                TimerAction::CloseLevels(removed) => {
+                    destroy_popup_levels(removed);
+                }
+            }
             LRESULT(0)
         }
         WM_KEYDOWN => {
             let vk = (wparam.0 & 0xFFFF) as u16;
-            SESSION.with(|c| {
-                if let Some(s) = c.borrow_mut().as_mut() {
-                    s.handle_key_down(vk);
+            let action = SESSION.with(|c| {
+                let Ok(mut guard) = c.try_borrow_mut() else {
+                    return KeyAction::None;
+                };
+                if let Some(s) = guard.as_mut() {
+                    s.handle_key_down(vk)
+                } else {
+                    KeyAction::None
                 }
             });
+            match action {
+                KeyAction::None => {}
+                KeyAction::CancelTimers(root) => {
+                    MenuSession::cancel_timers_for_hwnd(root);
+                }
+                KeyAction::CancelAndDestroy(root, removed) => {
+                    MenuSession::cancel_timers_for_hwnd(root);
+                    destroy_popup_levels(removed);
+                }
+                KeyAction::CancelAndOpenSubmenu(root, lvl_idx, row_idx, focus_first) => {
+                    MenuSession::cancel_timers_for_hwnd(root);
+                    open_submenu_unlocked(lvl_idx, row_idx, focus_first);
+                }
+            }
             LRESULT(0)
         }
         WM_ACTIVATE => {
@@ -569,7 +704,8 @@ unsafe extern "system" fn menu_wnd_proc(
             if state == WA_INACTIVE_U16 {
                 let other = HWND(lparam.0 as *mut _);
                 SESSION.with(|c| {
-                    if let Some(s) = c.borrow_mut().as_mut()
+                    if let Ok(mut guard) = c.try_borrow_mut()
+                        && let Some(s) = guard.as_mut()
                         && !s.is_menu_hwnd(other)
                     {
                         s.finished = true;
@@ -580,7 +716,9 @@ unsafe extern "system" fn menu_wnd_proc(
         }
         WM_ACTIVATEAPP if wparam.0 == 0 => {
             SESSION.with(|c| {
-                if let Some(s) = c.borrow_mut().as_mut() {
+                if let Ok(mut guard) = c.try_borrow_mut()
+                    && let Some(s) = guard.as_mut()
+                {
                     s.finished = true;
                 }
             });
@@ -588,7 +726,9 @@ unsafe extern "system" fn menu_wnd_proc(
         }
         WM_CANCELMODE => {
             SESSION.with(|c| {
-                if let Some(s) = c.borrow_mut().as_mut() {
+                if let Ok(mut guard) = c.try_borrow_mut()
+                    && let Some(s) = guard.as_mut()
+                {
                     s.finished = true;
                 }
             });

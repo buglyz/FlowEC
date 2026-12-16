@@ -876,29 +876,29 @@ mod win {
                 handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
             }
             WM_SIZE => {
-                GEN_SCROLL_Y.with(|y| sync_vertical_scroll(hwnd, &mut y.borrow_mut(), content_h));
+                let mut scroll_y = GEN_SCROLL_Y.with(|y| *y.borrow());
+                sync_vertical_scroll(hwnd, &mut scroll_y, content_h);
+                GEN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
                 1
             }
             WM_SHOWWINDOW if wparam.0 != 0 => {
-                GEN_SCROLL_Y.with(|y| sync_vertical_scroll(hwnd, &mut y.borrow_mut(), content_h));
+                let mut scroll_y = GEN_SCROLL_Y.with(|y| *y.borrow());
+                sync_vertical_scroll(hwnd, &mut scroll_y, content_h);
+                GEN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
                 1
             }
             WM_VSCROLL => {
-                GEN_SCROLL_Y.with(|y| handle_vscroll(hwnd, wparam, &mut y.borrow_mut(), content_h));
+                let mut scroll_y = GEN_SCROLL_Y.with(|y| *y.borrow());
+                handle_vscroll(hwnd, wparam, &mut scroll_y, content_h);
+                GEN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
                 1
             }
             WM_MOUSEWHEEL => {
-                GEN_SCROLL_Y.with(|y| {
-                    GEN_WHEEL_REMAINDER.with(|remainder| {
-                        handle_mousewheel_scroll(
-                            hwnd,
-                            wparam,
-                            &mut y.borrow_mut(),
-                            content_h,
-                            &mut remainder.borrow_mut(),
-                        )
-                    })
-                });
+                let mut scroll_y = GEN_SCROLL_Y.with(|y| *y.borrow());
+                let mut wheel_rem = GEN_WHEEL_REMAINDER.with(|r| *r.borrow());
+                handle_mousewheel_scroll(hwnd, wparam, &mut scroll_y, content_h, &mut wheel_rem);
+                GEN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
+                GEN_WHEEL_REMAINDER.with(|r| *r.borrow_mut() = wheel_rem);
                 1
             }
             WM_COMMAND => {

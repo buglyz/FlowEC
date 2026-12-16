@@ -178,16 +178,17 @@ mod win {
                 1
             }
             WM_SIZE => {
-                FAN_SCROLL_Y.with(|y| {
-                    let mut scroll_y = y.borrow_mut();
-                    let measured_h = resize_fan_layout(hwnd, &mut scroll_y).unwrap_or(content_h);
-                    FAN_CONTENT_H.with(|height| *height.borrow_mut() = measured_h);
-                    sync_vertical_scroll(hwnd, &mut scroll_y, measured_h);
-                });
+                let mut scroll_y = FAN_SCROLL_Y.with(|y| *y.borrow());
+                let measured_h = resize_fan_layout(hwnd, &mut scroll_y).unwrap_or(content_h);
+                FAN_CONTENT_H.with(|height| *height.borrow_mut() = measured_h);
+                sync_vertical_scroll(hwnd, &mut scroll_y, measured_h);
+                FAN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
                 1
             }
             WM_SHOWWINDOW if wparam.0 != 0 => {
-                FAN_SCROLL_Y.with(|y| sync_vertical_scroll(hwnd, &mut y.borrow_mut(), content_h));
+                let mut scroll_y = FAN_SCROLL_Y.with(|y| *y.borrow());
+                sync_vertical_scroll(hwnd, &mut scroll_y, content_h);
+                FAN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
                 1
             }
             WM_TIMER if wparam.0 == FAN_REFRESH_TIMER_ID => {
@@ -195,23 +196,23 @@ mod win {
                 1
             }
             WM_VSCROLL => {
-                FAN_SCROLL_Y.with(|y| handle_vscroll(hwnd, wparam, &mut y.borrow_mut(), content_h));
+                let mut scroll_y = FAN_SCROLL_Y.with(|y| *y.borrow());
+                handle_vscroll(hwnd, wparam, &mut scroll_y, content_h);
+                FAN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
                 1
             }
             WM_MOUSEWHEEL => {
-                FAN_SCROLL_Y.with(|y| {
-                    FAN_WHEEL_REMAINDER.with(|remainder| {
-                        let mut scroll_y = y.borrow_mut();
-                        let mut wheel_remainder = remainder.borrow_mut();
-                        handle_mousewheel_scroll(
-                            hwnd,
-                            wparam,
-                            &mut scroll_y,
-                            content_h,
-                            &mut wheel_remainder,
-                        )
-                    })
-                });
+                let mut scroll_y = FAN_SCROLL_Y.with(|y| *y.borrow());
+                let mut wheel_remainder = FAN_WHEEL_REMAINDER.with(|r| *r.borrow());
+                handle_mousewheel_scroll(
+                    hwnd,
+                    wparam,
+                    &mut scroll_y,
+                    content_h,
+                    &mut wheel_remainder,
+                );
+                FAN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
+                FAN_WHEEL_REMAINDER.with(|r| *r.borrow_mut() = wheel_remainder);
                 1
             }
             WM_HSCROLL => {

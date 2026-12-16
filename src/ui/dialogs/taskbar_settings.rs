@@ -320,41 +320,55 @@ mod win {
                 1
             }
             WM_SIZE => {
+                let (mut scroll_y, content_h) = TAB_UI.with(|u| {
+                    let st = u.borrow();
+                    (st.scroll_y, st.content_h)
+                });
+                sync_vertical_scroll(hwnd, &mut scroll_y, content_h);
                 TAB_UI.with(|u| {
-                    let mut st = u.borrow_mut();
-                    let h = st.content_h;
-                    sync_vertical_scroll(hwnd, &mut st.scroll_y, h);
+                    if let Ok(mut st) = u.try_borrow_mut() {
+                        st.scroll_y = scroll_y;
+                    }
                 });
                 1
             }
             WM_SHOWWINDOW if wparam.0 != 0 => {
+                let (mut scroll_y, content_h) = TAB_UI.with(|u| {
+                    let st = u.borrow();
+                    (st.scroll_y, st.content_h)
+                });
+                sync_vertical_scroll(hwnd, &mut scroll_y, content_h);
                 TAB_UI.with(|u| {
-                    let mut st = u.borrow_mut();
-                    let h = st.content_h;
-                    sync_vertical_scroll(hwnd, &mut st.scroll_y, h);
+                    if let Ok(mut st) = u.try_borrow_mut() {
+                        st.scroll_y = scroll_y;
+                    }
                 });
                 1
             }
             WM_VSCROLL => {
+                let (mut scroll_y, content_h) = TAB_UI.with(|u| {
+                    let st = u.borrow();
+                    (st.scroll_y, st.content_h)
+                });
+                handle_vscroll(hwnd, wparam, &mut scroll_y, content_h);
                 TAB_UI.with(|u| {
-                    let mut st = u.borrow_mut();
-                    let h = st.content_h;
-                    handle_vscroll(hwnd, wparam, &mut st.scroll_y, h);
+                    if let Ok(mut st) = u.try_borrow_mut() {
+                        st.scroll_y = scroll_y;
+                    }
                 });
                 1
             }
             WM_MOUSEWHEEL => {
+                let (mut scroll_y, content_h, mut wheel_rem) = TAB_UI.with(|u| {
+                    let st = u.borrow();
+                    (st.scroll_y, st.content_h, st.wheel_remainder)
+                });
+                handle_mousewheel_scroll(hwnd, wparam, &mut scroll_y, content_h, &mut wheel_rem);
                 TAB_UI.with(|u| {
-                    let mut guard = u.borrow_mut();
-                    let st = &mut *guard;
-                    let h = st.content_h;
-                    handle_mousewheel_scroll(
-                        hwnd,
-                        wparam,
-                        &mut st.scroll_y,
-                        h,
-                        &mut st.wheel_remainder,
-                    );
+                    if let Ok(mut st) = u.try_borrow_mut() {
+                        st.scroll_y = scroll_y;
+                        st.wheel_remainder = wheel_rem;
+                    }
                 });
                 1
             }
@@ -364,16 +378,16 @@ mod win {
                 let c2 = unsafe { GetDlgItem(hwnd, i32::from(IDC_TEXT_COLOR_STATIC2)) }.ok();
                 let c3 = unsafe { GetDlgItem(hwnd, i32::from(IDC_TEXT_COLOR_STATIC3)) }.ok();
                 TAB_UI.with(|u| {
-                    let st = u.borrow();
-                    if Some(ctrl) == c1 && !st.text_brush.0.is_null() {
-                        st.text_brush.0 as isize
-                    } else if Some(ctrl) == c2 && !st.back_brush.0.is_null() {
-                        st.back_brush.0 as isize
-                    } else if Some(ctrl) == c3 && !st.graph_brush.0.is_null() {
-                        st.graph_brush.0 as isize
-                    } else {
-                        handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
+                    if let Ok(st) = u.try_borrow() {
+                        if Some(ctrl) == c1 && !st.text_brush.0.is_null() {
+                            return st.text_brush.0 as isize;
+                        } else if Some(ctrl) == c2 && !st.back_brush.0.is_null() {
+                            return st.back_brush.0 as isize;
+                        } else if Some(ctrl) == c3 && !st.graph_brush.0.is_null() {
+                            return st.graph_brush.0 as isize;
+                        }
                     }
+                    handle_warm_ctlcolor(hwnd, msg, wparam).unwrap_or(0)
                 })
             }
             WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORBTN | WM_CTLCOLOREDIT
