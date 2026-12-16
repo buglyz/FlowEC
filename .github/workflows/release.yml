@@ -75,4 +75,3 @@ jobs:
           files: |
             dist/FlowEC-*-Setup-x64.exe
             dist/FlowEC-*-windows-x86_64.zip
-            target/x86_64-pc-windows-msvc/release/FlowEC.exe
