@@ -1,4 +1,8 @@
-# TrafficMonitor-ECC
+<p align="center">
+  <img src="docs/images/logo.png" alt="TrafficMonitor-ECC Logo" width="108" />
+</p>
+
+<h1 align="center">TrafficMonitor-ECC</h1>
 
 面向神舟 **QNLXS / NL5** 平台，将 [buglyz/ecc](https://github.com/buglyz/ecc) 使用纯 Rust 完整重写并深度嵌入 [buglyz/traffic-monitor-rs](https://github.com/buglyz/traffic-monitor-rs) 的一体化系统监控与 EC 风扇控制工具。
 
