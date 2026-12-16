@@ -4,8 +4,7 @@ pub mod resources;
 #[cfg(windows)]
 pub use resources::{
     current_module, load_app_icon, load_bitmap_resource, load_notify_icon, load_small_app_icon,
-    open_url_or_file,
-    pick_color_dialog, pick_font_dialog,
+    open_url_or_file, pick_color_dialog, pick_font_dialog,
 };
 
 #[cfg(windows)]
