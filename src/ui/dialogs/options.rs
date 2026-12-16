@@ -173,13 +173,13 @@ mod win {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
                 // Ensure footer buttons use clean localized Chinese labels and blend into white footer.
-                if get_dlg_text(hwnd, IDOK.0 as u16).eq_ignore_ascii_case("OK") {
-                    set_dlg_text(hwnd, IDOK.0 as u16, "确定");
+                if get_dlg_text(hwnd, IDOK).eq_ignore_ascii_case("OK") {
+                    set_dlg_text(hwnd, IDOK, "确定");
                 }
-                if get_dlg_text(hwnd, IDCANCEL.0 as u16).eq_ignore_ascii_case("Cancel") {
-                    set_dlg_text(hwnd, IDCANCEL.0 as u16, "取消");
+                if get_dlg_text(hwnd, IDCANCEL).eq_ignore_ascii_case("Cancel") {
+                    set_dlg_text(hwnd, IDCANCEL, "取消");
                 }
-                style_dialog_children_on_surface(hwnd, &[IDOK.0 as u16], BG_SURFACE);
+                style_dialog_children_on_surface(hwnd, &[IDOK], BG_SURFACE);
 
                 if let Ok(tab) = unsafe { GetDlgItem(hwnd, i32::from(IDC_TAB1)) } {
                     // Hide legacy top tab strip; replaced by Warm Paper left navigation sidebar.
