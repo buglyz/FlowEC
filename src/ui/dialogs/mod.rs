@@ -11,6 +11,8 @@ pub mod modern_chrome;
 pub mod modern_controls;
 pub mod options;
 pub mod sub_dialogs;
+#[cfg(windows)]
+pub mod taskbar_dashboard;
 pub mod taskbar_settings;
 
 #[cfg(windows)]

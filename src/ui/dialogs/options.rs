@@ -208,14 +208,12 @@ mod win {
                     }
                 }
 
-                // Enable vertical scrollbar ONLY on tall legacy tabs (Taskbar & General).
-                // Fan Control uses a zero-scroll responsive single-screen dashboard.
-                for p in [p1, p2] {
-                    if !p.0.is_null() {
-                        unsafe {
-                            let st = GetWindowLongW(p, GWL_STYLE) as u32;
-                            SetWindowLongW(p, GWL_STYLE, (st | WS_VSCROLL.0) as i32);
-                        }
+                // Enable vertical scrollbar ONLY on the tall General Settings tab.
+                // Fan Control & Taskbar Settings use zero-scroll responsive single-screen dashboards.
+                if !p2.0.is_null() {
+                    unsafe {
+                        let st = GetWindowLongW(p2, GWL_STYLE) as u32;
+                        SetWindowLongW(p2, GWL_STYLE, (st | WS_VSCROLL.0) as i32);
                     }
                 }
 

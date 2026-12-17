@@ -17,7 +17,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::UI::Controls::Dialogs::{
     CC_FULLOPEN, CC_RGBINIT, CF_EFFECTS, CF_INITTOLOGFONTSTRUCT, CF_SCREENFONTS, CHOOSECOLORW,
-    CHOOSEFONTW, ChooseColorW, ChooseFontW,
+    CHOOSEFONTW, ChooseColorW, ChooseFontW, GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+    OFN_PATHMUSTEXIST, OPENFILENAMEW,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -25,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LR_DEFAULTCOLOR, LR_SHARED, LoadImageW, MENUITEMINFOW, MIIM_BITMAP, SM_CXICON, SM_CXSMICON,
     SM_CYICON, SM_CYSMICON, SW_SHOWNORMAL, SetMenuItemInfoW,
 };
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 
 use crate::config::FontInfo;
 use crate::resource::{
@@ -263,6 +264,33 @@ pub fn pick_font_dialog(owner: HWND, initial: &FontInfo, dpi: u32) -> Option<Fon
         underline: lf.lfUnderline != 0,
         strike_out: lf.lfStrikeOut != 0,
     })
+}
+
+/// Opens the native Win32 file picker dialog (`GetOpenFileNameW`) for executable selection.
+pub fn pick_exe_file_dialog(owner: HWND, initial: &str) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    for (dst, src) in buf.iter_mut().take(1023).zip(initial.encode_utf16()) {
+        *dst = src;
+    }
+    let filter: Vec<u16> = "应用程序 (*.exe)\0*.exe\0所有文件 (*.*)\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let mut ofn = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner,
+        lpstrFilter: PCWSTR(filter.as_ptr()),
+        lpstrFile: PWSTR(buf.as_mut_ptr()),
+        nMaxFile: buf.len() as u32,
+        Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    // SAFETY: `ofn` points to stack-owned `filter` and `buf` for the duration of `GetOpenFileNameW`.
+    if !unsafe { GetOpenFileNameW(&mut ofn) }.as_bool() {
+        return None;
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let path = String::from_utf16_lossy(&buf[..len]);
+    if path.is_empty() { None } else { Some(path) }
 }
 
 pub fn copy_text_to_clipboard(owner: HWND, text: &str) -> bool {
