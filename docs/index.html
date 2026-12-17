@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlowEC — 纯 Rust Windows 任务栏监控与 ACPI EC 风扇控制</title>
+  <meta name="description" content="FlowEC（原 TrafficMonitor-ECC）：面向神舟 QNLXS / NL5 平台的纯 Rust 原生系统监控与 ACPI EC 风扇控制工具，Warm Paper & Terracotta 现代界面，零外挂进程。" />
+  <link rel="icon" type="image/png" href="./images/logo.png" />
+  <link rel="stylesheet" href="./assets/base.css" />
+  <link rel="stylesheet" href="./assets/sections.css" />
+</head>
+<body>
+  <!-- Subtle Paper Grain Texture -->
+  <svg class="paper-grain" aria-hidden="true">
+    <filter id="paper-noise">
+      <feTurbulence type="fractalNoise" baseFrequency="0.78" numOctaves="3" stitchTiles="stitch" />
+      <feColorMatrix type="saturate" values="0" />
+    </filter>
+    <rect width="100%" height="100%" filter="url(#paper-noise)" />
+  </svg>
+
+  <!-- Sticky Navigation -->
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="nav-brand" href="#top">
+        <img src="./images/logo.png" alt="FlowEC Logo" />
+        <span class="nav-brand-name">FlowEC</span>
+        <span class="nav-version" id="nav-version">v0.3.0</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#architecture">核心理念</a>
+        <a href="#showcase">界面预览</a>
+        <a href="#hardware">底层引擎</a>
+        <a href="#safety">安全机制</a>
+        <a href="#install">快速安装</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-secondary" href="https://github.com/buglyz/FlowEC" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-primary" id="nav-download-btn" href="https://github.com/buglyz/FlowEC/releases/latest" target="_blank" rel="noopener">下载最新版</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-emblem reveal">
+          <img src="./images/logo.png" alt="FlowEC 图标" />
+        </div>
+        <div class="eyebrow reveal">FLOWEC · NETWORK FLOW × AIRFLOW</div>
+        <h1 class="serif-hero reveal">
+          系统监控与风扇控制，<br />
+          本该如呼吸般<span class="accent-italic">安静</span>。
+        </h1>
+        <p class="lead hero-sub reveal">
+          面向神舟 <strong>QNLXS / NL5</strong> 平台，纯 Rust 重写并深度融合的任务栏监控与 ACPI EC 温控工具。兼顾网络流量感知与散热气流闭环，零外挂进程，完全原生。
+        </p>
+
+        <div class="hero-cta reveal">
+          <a class="btn btn-primary" id="hero-download-btn" href="https://github.com/buglyz/FlowEC/releases/latest" target="_blank" rel="noopener">
+            下载 Windows 安装包
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/buglyz/FlowEC" target="_blank" rel="noopener">
+            查看 GitHub 源码
+          </a>
+        </div>
+
+        <div class="hero-pills reveal">
+          <span class="pill pill-terracotta">Pure Rust 2024</span>
+          <span class="pill">Win32 + DirectWrite</span>
+          <span class="pill">PawnIO 2.x · HVCI Safe</span>
+          <span class="pill pill-sage">Zero External Services</span>
+        </div>
+
+        <!-- Real Repo Screenshots Hero Stage -->
+        <div class="hero-stage reveal">
+          <div class="hero-stage-frame" data-lightbox="./images/options-fan-control.png" title="点击查看大图">
+            <img src="./images/options-fan-control.png" alt="FlowEC 原生 Warm Paper & Terracotta 风扇控制仪表盘" />
+          </div>
+          <div class="hero-taskbar-strip">
+            <div class="hero-taskbar-meta">
+              <span class="status-dot"></span>
+              <span>TASKBAR LIVE BAR · 15 项原生指标 · 双击直达风扇控制</span>
+            </div>
+            <img class="hero-taskbar-img" src="./images/taskbar-bar.png" alt="FlowEC 任务栏实时控制栏" data-lightbox="./images/taskbar-bar.png" title="点击查看大图" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 01 · ARCHITECTURE SUBTRACTION -->
+    <section id="architecture" class="section section-sand">
+      <div class="container">
+        <div class="section-header reveal">
+          <div class="eyebrow">01 / ARCHITECTURE · ZERO BLOAT</div>
+          <h2 class="serif-h2">我们删去了所有多余的中间层。</h2>
+          <p class="lead">
+            彻底告别脚本轮询、第三方 .NET 运行时与常驻本地端口服务，同时精简悬浮窗与冗余皮肤体系，一切回归单一原生 Rust 进程。
+          </p>
+        </div>
+
+        <div class="legacy-row reveal">
+          <div class="legacy-pill">GmwmiCli.exe <span>外挂命令行进程</span></div>
+          <div class="legacy-pill">PowerShell <span>轮询脚本与闪烁</span></div>
+          <div class="legacy-pill">LibreHardwareMonitorLib.dll <span>.NET 运行时封装</span></div>
+          <div class="legacy-pill">http://127.0.0.1:port <span>常驻本地 Web 面板</span></div>
+        </div>
+
+        <div class="converge-arrow reveal" aria-hidden="true">
+          <div class="converge-stem"></div>
+          <div class="converge-tip"></div>
+        </div>
+
+        <div class="monolith-card reveal">
+          <div>
+            <div class="monolith-head">
+              <img src="./images/logo.png" alt="FlowEC" />
+              <span class="monolith-bin">FlowEC.exe</span>
+              <span class="pill pill-sage">Single Native Binary</span>
+            </div>
+            <p class="monolith-copy">
+              原生 Win32 + DirectWrite 自绘 Warm Paper &amp; Terracotta 界面，直接通过
+              <code class="inline-code">DeviceIoControl</code> 驱动 PawnIO 读写 ACPI EC。无 WebView、无本地端口监听、无外部脚本依赖。
+            </p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <span class="pill">unwrap_used = "deny"</span>
+              <span class="pill">expect_used = "deny"</span>
+              <span class="pill">LTO · opt-level = "s"</span>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-box">
+              <div class="kpi-label">外挂依赖进程</div>
+              <div class="kpi-value" style="color:var(--accent-sage);">0</div>
+              <div class="kpi-note">零本地 HTTP 服务与脚本</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">界面渲染架构</div>
+              <div class="kpi-value" style="font-size:19px;padding-top:4px;color:var(--accent-terracotta-deep);">Win32 + DWrite</div>
+              <div class="kpi-note">32-bit 抗锯齿自绘控件</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">GPU 温度采集</div>
+              <div class="kpi-value" style="font-size:19px;padding-top:4px;">NVML / D3DKMT</div>
+              <div class="kpi-note">内置直采，免外部库</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Rust 工程标准</div>
+              <div class="kpi-value" style="font-size:20px;padding-top:3px;">Edition 2024</div>
+              <div class="kpi-note">panic = "abort" 极致精简</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 · AUTHENTIC UI SHOWCASE -->
+    <section id="showcase" class="section">
+      <div class="container">
+        <div class="section-header reveal">
+          <div class="eyebrow">02 / WARM PAPER &amp; TERRACOTTA UI</div>
+          <h2 class="serif-h2">抬眼即见，右键即控。</h2>
+          <p class="lead">
+            以下均为 FlowEC 真实运行界面截图——从任务栏控制栏、级联阴影右键菜单到零滚动原生设置仪表盘，保持克制统一的暖纸赤陶质感。
+          </p>
+        </div>
+
+        <div style="text-align:center;" class="reveal">
+          <div class="gallery-tabs" role="tablist" aria-label="界面预览切换">
+            <button class="gallery-tab is-active" data-tab="options" role="tab" aria-selected="true">原生选项与风扇仪表盘</button>
+            <button class="gallery-tab" data-tab="menu" role="tab" aria-selected="false">暖纸赤陶级联右键菜单</button>
+            <button class="gallery-tab" data-tab="taskbar" role="tab" aria-selected="false">任务栏实时控制栏</button>
+          </div>
+        </div>
+
+        <div class="gallery-stage reveal">
+          <div class="gallery-media" id="gallery-media" title="点击放大查看原图">
+            <img id="gallery-img" src="./images/options-fan-control.png" alt="FlowEC 界面预览" />
+          </div>
+          <div class="gallery-info">
+            <div class="eyebrow" id="gallery-eyebrow">OPTIONS DIALOG · ZERO SCROLL</div>
+            <h3 id="gallery-title">原生「选项设置 → 风扇控制」仪表盘</h3>
+            <p id="gallery-desc">
+              精简为 3 栏暖亚麻侧边导航（风扇控制 / 任务栏设置 / 常规设置），首屏零滚动即可完成实时监控、模式切换、5 点曲线编辑与 1 分钟–8 小时四曲线历史趋势查看。
+            </p>
+            <ul class="feature-checklist" id="gallery-list"></ul>
+          </div>
+        </div>
+
+        <!-- Interactive 5-Point Fan Curve Live Sandbox -->
+        <div class="curve-playground reveal">
+          <div>
+            <div class="eyebrow">INTERACTIVE PREVIEW</div>
+            <h3 style="font-family:var(--font-serif);font-size:25px;font-weight:500;margin-bottom:8px;">体验 5 点阶梯风扇曲线</h3>
+            <p style="font-size:14.5px;color:var(--ink-secondary);line-height:1.7;">
+              切换内置挡位或拖动模拟温度滑块，直观感受 FlowEC 根据加权温度实时计算 EC 占空比上限的平滑响应。
+            </p>
+            <div class="preset-group" id="preset-group">
+              <button class="preset-btn" data-preset="quiet">静音 Quiet</button>
+              <button class="preset-btn is-active" data-preset="balanced">平衡 Balanced</button>
+              <button class="preset-btn" data-preset="performance">性能 Performance</button>
+            </div>
+            <div class="sim-slider-wrap">
+              <div class="sim-slider-top">
+                <span>模拟合成温度: <strong id="sim-temp-val">58 °C</strong></span>
+                <span>EC 上限写入: <strong id="sim-duty-val">56 %</strong></span>
+              </div>
+              <input class="sim-slider" id="sim-temp-slider" type="range" min="35" max="92" value="58" aria-label="模拟合成温度" />
+            </div>
+          </div>
+          <div style="background:#FFFFFF;border:1px solid var(--border-warm);border-radius:14px;padding:14px 16px;">
+            <svg id="curve-svg" viewBox="0 0 600 240" width="100%" aria-label="5点风扇曲线示意图"></svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 & 04 · OBSIDIAN DARK HARDWARE & SAFETY CHAPTER -->
+    <section id="hardware" class="section section-obsidian">
+      <div class="container">
+        <div class="section-header reveal">
+          <div class="eyebrow">03 / DIRECT HARDWARE PATH · PAWNIO 2.X</div>
+          <h2 class="serif-h2">纯 Rust 直抵 ACPI EC 寄存器。</h2>
+          <p class="lead">
+            通过经 SHA-256 校验的 <code style="color:var(--accent-terracotta);">LpcACPIEC.bin</code> 与 PawnIO 2.x 签名驱动通信，全面兼容 Windows HVCI 内存完整性保护。
+          </p>
+        </div>
+
+        <div class="pipeline-card reveal">
+          <div class="pipeline-flow">
+            <div class="pipe-node">
+              <div class="pipe-tag">USER SPACE · RUST</div>
+              <div class="pipe-title">EC 闭环控制引擎</div>
+              <div class="pipe-desc">src/ecc/pawnio.rs</div>
+            </div>
+            <div class="pipe-arrow" aria-hidden="true"></div>
+            <div class="pipe-node">
+              <div class="pipe-tag">WIN32 IOCTL</div>
+              <div class="pipe-title">DeviceIoControl()</div>
+              <div class="pipe-desc">零中间进程 · 亚毫秒直通</div>
+            </div>
+            <div class="pipe-arrow" aria-hidden="true"></div>
+            <div class="pipe-node is-highlight">
+              <div class="pipe-tag" style="color:#49A082;">SIGNED · HVCI SAFE</div>
+              <div class="pipe-title">PawnIO 2.x</div>
+              <div class="pipe-desc">SHA-256 LpcACPIEC.bin</div>
+            </div>
+            <div class="pipe-arrow" aria-hidden="true"></div>
+            <div class="pipe-node is-silicon">
+              <div class="pipe-tag">SILICON</div>
+              <div class="pipe-title">ACPI EC</div>
+              <div class="pipe-desc">QNLXS / NL5</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="reg-grid reveal">
+          <article class="reg-card">
+            <div class="reg-top">
+              <span class="reg-addr">0x2C / 0x2D</span>
+              <span class="reg-badge">WRITE</span>
+            </div>
+            <h3>双风扇占空比上限</h3>
+            <p>按阶梯曲线、目标温控闭环或手动锁定值毫秒级直写 EC 控制寄存器。</p>
+          </article>
+          <article class="reg-card">
+            <div class="reg-top">
+              <span class="reg-addr">0xB0 – 0xB3</span>
+              <span class="reg-badge">READ</span>
+            </div>
+            <h3>Fan1 / Fan2 实时转速</h3>
+            <p>直读双风扇 16-bit 原始脉冲并精准换算 RPM，实时同步任务栏与菜单。</p>
+          </article>
+          <article class="reg-card">
+            <div class="reg-top">
+              <span class="reg-addr">0x58 + NVML</span>
+              <span class="reg-badge">SENSOR</span>
+            </div>
+            <h3>CPU / GPU 双源温度</h3>
+            <p>EC 0x58 直读 CPU 温度，GPU 直接复用内置 NVML / D3DKMT 传感器。</p>
+          </article>
+          <article class="reg-card">
+            <div class="reg-top">
+              <span class="reg-addr">0xFF / 0xFF</span>
+              <span class="reg-badge">HANDOFF</span>
+            </div>
+            <h3>无痕交还原厂固件</h3>
+            <p>程序退出、手动释放或触发高温保护时自动写回 0xFF 恢复原厂温控。</p>
+          </article>
+        </div>
+
+        <div id="safety" class="safety-divider"></div>
+
+        <div class="section-header reveal">
+          <div class="eyebrow">04 / FAIL-SAFE BY DESIGN</div>
+          <h2 class="serif-h2">把安全写进每一层底层机制。</h2>
+          <p class="lead">
+            直接触达硬件 EC 意味着零容错——FlowEC 从进程隔离、硬保护阈值到原厂所有权仲裁构建三重安全防线。
+          </p>
+        </div>
+
+        <div class="safety-grid reveal">
+          <article class="safety-card" style="--card-accent:#D97757;">
+            <div>
+              <div class="safety-head">
+                <span class="safety-num">01</span>
+                <span class="reg-badge">--ecc-watchdog</span>
+              </div>
+              <h3>独立分离进程看门狗</h3>
+              <p>与主程序进程完全隔离运行。即使主进程被强杀或控制循环卡死超过 30 秒，看门狗仍会自动向 EC 写回 0xFF / 0xFF，彻底杜绝风扇锁死。</p>
+            </div>
+            <div class="safety-foot"><span>●</span> 30 秒心跳超时自动兜底</div>
+          </article>
+
+          <article class="safety-card" style="--card-accent:#E0644F;">
+            <div>
+              <div class="safety-head">
+                <span class="safety-num">02</span>
+                <span class="reg-badge">THERMAL GUARD</span>
+              </div>
+              <h3>92°C / 87°C 高温硬保护</h3>
+              <p>CPU 达到 92°C 或 GPU 达到 87°C 即刻触发最高优先级硬件保护——凌驾于一切模式（含手动固定转速），自动释放风扇并在回差区间稳定守护。</p>
+            </div>
+            <div class="safety-foot"><span>●</span> 绝对优先级 · 不可绕过</div>
+          </article>
+
+          <article class="safety-card" style="--card-accent:#49A082;">
+            <div>
+              <div class="safety-head">
+                <span class="safety-num">03</span>
+                <span class="reg-badge">NL5 ARBITRATION</span>
+              </div>
+              <h3>原厂仲裁与原子持久化</h3>
+              <p>侦测 NL5 ControlCenter 接管信号（FanControlStatus=1）自动暂停并礼让 EC；兼容原配置文件并支持写盘回滚，配合高权限免 UAC 计划任务自启。</p>
+            </div>
+            <div class="safety-foot"><span>●</span> 零冲突 · 零配置损坏</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 · QUICK START & INSTALLATION -->
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-header reveal">
+          <div class="eyebrow">05 / GET STARTED</div>
+          <h2 class="serif-h2">三步完成部署，即刻安静运行。</h2>
+          <p class="lead">
+            适用于 Windows 10 / 11 (x64) 管理员环境，提供覆盖升级一键安装包与绿色便携压缩包。
+          </p>
+        </div>
+
+        <div class="steps-grid reveal">
+          <article class="step-card">
+            <div class="step-idx">STEP 01</div>
+            <h3>安装 PawnIO 2.x 驱动</h3>
+            <p>使用 winget 一行命令即可完成签名驱动部署，全面兼容系统内核隔离（HVCI）。</p>
+            <div class="cmd-box">
+              <code id="pawnio-cmd">winget install namazso.PawnIO</code>
+              <button class="copy-btn" id="copy-pawnio" type="button">复制</button>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <div class="step-idx">STEP 02</div>
+            <h3>获取 FlowEC 安装包</h3>
+            <p>推荐从 Releases 下载 <code class="inline-code">FlowEC-*-Setup-x64.exe</code> 自动部署程序、语言包与 EC 模块；或解压便携版运行 <code class="inline-code">FlowEC.exe</code>。</p>
+            <a class="btn btn-primary" id="step-download-btn" href="https://github.com/buglyz/FlowEC/releases/latest" target="_blank" rel="noopener" style="width:100%;padding:10px 18px;font-size:14px;">
+              前往 GitHub Releases
+            </a>
+          </article>
+
+          <article class="step-card">
+            <div class="step-idx">STEP 03</div>
+            <h3>开启免 UAC 一体自启</h3>
+            <p>右键任务栏监控条即可快速切换温控挡位；进入「选项设置 → 常规设置」一键注册无电池限制的高权限计划任务，开机静默随行。</p>
+            <span class="pill pill-sage">自动兼容 %LOCALAPPDATA%\FanController</span>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- SERENE FINALE FOOTER -->
+  <footer class="site-footer">
+    <div class="container">
+      <img class="footer-logo" src="./images/logo.png" alt="FlowEC Logo" />
+      <div class="footer-tagline">更安静。更轻盈。完全原生。</div>
+      <p class="footer-sub">FlowEC — 纯 Rust 任务栏系统监控与 ACPI EC 风扇控制工具</p>
+      <div class="footer-links">
+        <a href="https://github.com/buglyz/FlowEC" target="_blank" rel="noopener">GitHub 仓库</a>
+        <a href="https://github.com/buglyz/FlowEC/releases/latest" target="_blank" rel="noopener">Releases 下载</a>
+        <a href="https://github.com/buglyz/ecc" target="_blank" rel="noopener">buglyz/ecc</a>
+        <a href="https://github.com/buglyz/traffic-monitor-rs" target="_blank" rel="noopener">buglyz/traffic-monitor-rs</a>
+      </div>
+      <div class="footer-meta">WINDOWS 10 / 11 X64 · PURE RUST 2024 · PAWNIO 2.X · MIT LICENSE</div>
+    </div>
+  </footer>
+
+  <!-- Click-to-Zoom Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="图片放大预览">
+    <button class="lightbox-close" id="lightbox-close" type="button" aria-label="关闭预览">×</button>
+    <img id="lightbox-img" alt="放大预览图" />
+  </div>
+
+  <script src="./assets/app.js"></script>
+</body>
+</html>

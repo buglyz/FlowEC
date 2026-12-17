@@ -1,0 +1,313 @@
+/* FlowEC GitHub Pages — Warm Paper & Terracotta Design System (Base & Tokens) */
+:root {
+  --bg-cream: #F4F1EA;
+  --bg-sand: #EAE5D9;
+  --bg-card: #FAF8F4;
+  --bg-white: #FFFFFF;
+  --bg-obsidian: #151412;
+  --bg-obsidian-card: #1F1D1A;
+  --bg-obsidian-elev: #282521;
+
+  --ink-primary: #191816;
+  --ink-secondary: #5A554E;
+  --ink-muted: #8B857B;
+  --ink-cream: #F4F1EA;
+  --ink-cream-soft: #B5AEA2;
+  --ink-cream-muted: #8A8378;
+
+  --accent-terracotta: #D97757;
+  --accent-terracotta-deep: #BD5C3C;
+  --accent-terracotta-soft: rgba(217, 119, 87, 0.13);
+  --accent-sage: #2D7A62;
+  --accent-sage-soft: rgba(45, 122, 98, 0.12);
+  --accent-crimson: #C94A38;
+
+  --border-warm: #E2DCD0;
+  --border-strong: #D4CCBD;
+  --border-dark: #2F2B26;
+
+  --shadow-card: 0 20px 54px rgba(25, 24, 22, 0.06), 0 2px 8px rgba(25, 24, 22, 0.03);
+  --shadow-elevated: 0 32px 84px rgba(25, 24, 22, 0.11), 0 4px 14px rgba(25, 24, 22, 0.04);
+
+  --font-serif: 'Georgia', 'Noto Serif SC', 'Source Han Serif SC', 'STSong', serif;
+  --font-sans: 'Segoe UI Variable Display', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --font-mono: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+
+  --container: 1180px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: var(--bg-cream);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+}
+
+body {
+  background: var(--bg-cream);
+  color: var(--ink-primary);
+  line-height: 1.65;
+  overflow-x: hidden;
+  position: relative;
+}
+
+/* Subtle paper grain backdrop */
+.paper-grain {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 90;
+  opacity: 0.03;
+  mix-blend-mode: multiply;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+code {
+  font-family: var(--font-mono);
+}
+
+.container {
+  width: 100%;
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: 0 28px;
+}
+
+/* Editorial Typography */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent-terracotta);
+  margin-bottom: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eyebrow::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-terracotta);
+}
+
+.serif-hero {
+  font-family: var(--font-serif);
+  font-size: clamp(2.4rem, 5.2vw, 4.35rem);
+  font-weight: 500;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
+}
+
+.serif-h2 {
+  font-family: var(--font-serif);
+  font-size: clamp(1.85rem, 3.4vw, 2.95rem);
+  font-weight: 500;
+  line-height: 1.26;
+  letter-spacing: -0.015em;
+  color: var(--ink-primary);
+}
+
+.accent-italic {
+  color: var(--accent-terracotta);
+  font-style: italic;
+}
+
+.lead {
+  font-size: clamp(1rem, 1.45vw, 1.18rem);
+  color: var(--ink-secondary);
+  line-height: 1.75;
+  max-width: 720px;
+}
+
+/* Buttons & Pills */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 13px 26px;
+  border-radius: 999px;
+  font-size: 15.5px;
+  font-weight: 600;
+  transition: transform 0.25s var(--ease-editorial), background 0.22s ease, border-color 0.22s ease, box-shadow 0.25s ease;
+}
+
+.btn-primary {
+  background: var(--accent-terracotta);
+  color: #FFFDFB;
+  box-shadow: 0 10px 26px rgba(217, 119, 87, 0.26);
+}
+
+.btn-primary:hover {
+  background: var(--accent-terracotta-deep);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(189, 92, 60, 0.32);
+}
+
+.btn-secondary {
+  background: var(--bg-card);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+}
+
+.btn-secondary:hover {
+  background: var(--bg-white);
+  border-color: var(--ink-primary);
+  transform: translateY(-2px);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  border: 1px solid var(--border-warm);
+  background: var(--bg-card);
+  color: var(--ink-secondary);
+}
+
+.pill-terracotta {
+  background: var(--accent-terracotta-soft);
+  border-color: rgba(217, 119, 87, 0.34);
+  color: var(--accent-terracotta-deep);
+}
+
+.pill-sage {
+  background: var(--accent-sage-soft);
+  border-color: rgba(45, 122, 98, 0.3);
+  color: var(--accent-sage);
+}
+
+/* Sticky Top Navigation */
+.site-nav {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: rgba(244, 241, 234, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(226, 220, 208, 0.85);
+}
+
+.nav-inner {
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.nav-brand img {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  box-shadow: 0 3px 10px rgba(25, 24, 22, 0.14);
+}
+
+.nav-brand-name {
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.nav-version {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-sand);
+  color: var(--ink-secondary);
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  font-size: 14.5px;
+  color: var(--ink-secondary);
+}
+
+.nav-links a {
+  transition: color 0.2s ease;
+}
+
+.nav-links a:hover {
+  color: var(--ink-primary);
+}
+
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nav-actions .btn {
+  padding: 9px 18px;
+  font-size: 14px;
+}
+
+/* Scroll Reveal */
+.reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.85s var(--ease-editorial), transform 0.85s var(--ease-editorial);
+}
+
+.reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
