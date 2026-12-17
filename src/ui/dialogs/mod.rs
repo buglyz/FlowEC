@@ -4,6 +4,9 @@
 pub mod fan_dashboard;
 pub mod fan_plots;
 pub mod fan_settings;
+#[cfg(windows)]
+pub mod general_dashboard;
+pub mod general_settings;
 pub mod info_history;
 #[cfg(windows)]
 pub mod modern_chrome;

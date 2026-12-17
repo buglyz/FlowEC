@@ -1,5 +1,5 @@
-//! FlowEC 3-tab modern Options window (`IDD_OPTIONS_DIALOG`):
-//! 0 = Fan Control (`IDD_FAN_SETTINGS_DIALOG`, zero-scroll dashboard, default)
+//! FlowEC 3-tab modern zero-scroll Options window (`IDD_OPTIONS_DIALOG`):
+//! 0 = Fan Control (`IDD_FAN_SETTINGS_DIALOG`, default)
 //! 1 = Taskbar Settings (`IDD_TASKBAR_SETTINGS_DIALOG`)
 //! 2 = General Settings (`IDD_GENERAL_SETTINGS_DIALOG`)
 
@@ -10,54 +10,31 @@ mod win {
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::InvalidateRect;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateDialogParamW, DialogBoxParamW, EndDialog, GWL_STYLE, GetClientRect, GetDlgItem,
-        GetWindowLongW, GetWindowRect, MINMAXINFO, MoveWindow, SW_HIDE, SW_SHOW, SWP_NOMOVE,
-        SWP_NOZORDER, SetWindowLongW, SetWindowPos, ShowWindow, WM_COMMAND, WM_CTLCOLORBTN,
-        WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_ERASEBKGND,
-        WM_GETMINMAXINFO, WM_INITDIALOG, WM_MOUSEWHEEL, WM_PAINT, WM_SHOWWINDOW, WM_SIZE,
-        WM_VSCROLL, WS_VSCROLL,
+        CreateDialogParamW, DialogBoxParamW, EndDialog, GetClientRect, GetDlgItem, GetWindowRect,
+        MINMAXINFO, MoveWindow, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos,
+        ShowWindow, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT,
+        WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_INITDIALOG,
+        WM_PAINT, WM_SIZE,
     };
     use windows::core::PCWSTR;
 
-    use crate::config::{AppConfig, HI_CPU, HI_GPU, HI_HDD, HI_MBD, autostart};
+    use crate::config::AppConfig;
     use crate::ecc::EccClient;
-    use crate::i18n::{available_languages, load_text, translate_dialog};
+    use crate::i18n::load_text;
     use crate::resource::{
-        IDC_APPLY_BUTTON, IDC_AUTO_RUN_CHECK, IDC_AUTO_RUN_METHOD_REGESTRY_RADIO,
-        IDC_AUTO_RUN_METHOD_TASK_SCHEDULE_RADIO, IDC_CHECK_NOW_BUTTON, IDC_CHECK_UPDATE_CHECK,
-        IDC_CPU_CHECK, IDC_CPU_TEMP_STATIC, IDC_CPU_TEMP_TIP_CHECK, IDC_CPU_TEMP_TIP_EDIT,
-        IDC_GITEE_RADIO, IDC_GITHUB_RADIO, IDC_GPU_CHECK, IDC_GPU_TEMP_STATIC,
-        IDC_GPU_TEMP_TIP_CHECK, IDC_GPU_TEMP_TIP_EDIT, IDC_HDD_CHECK, IDC_HDD_STATIC,
-        IDC_HDD_TEMP_TIP_CHECK, IDC_HDD_TIP_EDIT, IDC_LANGUAGE_COMBO, IDC_LANGUAGE_STATIC,
-        IDC_MBD_CHECK, IDC_MBD_TEMP_STATIC, IDC_MBD_TEMP_TIP_CHECK, IDC_MBD_TEMP_TIP_EDIT,
-        IDC_MEMORY_USAGE_BACK_STATIC, IDC_MEMORY_USAGE_TIP_CHECK, IDC_MEMORY_USAGE_TIP_EDIT,
-        IDC_MILLISECONDS_STATIC, IDC_MONITOR_INTERVAL_STATIC, IDC_MONITOR_SPAN_EDIT,
-        IDC_OPEN_CONFIG_PATH_BUTTON, IDC_PLUGIN_MANAGE_BUTTON, IDC_RESET_AUTO_RUN_BUTTON,
-        IDC_RESTORE_DEFAULT_TIME_SPAN_BUTTON, IDC_SAVE_TO_APPDATA_RADIO,
-        IDC_SAVE_TO_PROGRAM_DIR_RADIO, IDC_SELECT_CONNECTIONS_BUTTON, IDC_SELECT_CPU_COMBO,
-        IDC_SELECT_CPU_STATIC, IDC_SELECT_HARD_DISK_COMBO, IDC_SELECT_HDD_STATIC,
-        IDC_SHOW_ALL_CONNECTION_CHECK, IDC_SHOW_NOTIFY_ICON_CHECK, IDC_TAB1,
-        IDC_TODAY_TRAFFIC_BACK_STATIC, IDC_TODAY_TRAFFIC_TIP_CHECK, IDC_TODAY_TRAFFIC_TIP_COMBO,
-        IDC_TODAY_TRAFFIC_TIP_EDIT, IDC_UPDATE_SORUCE_STATIC, IDC_USE_CPU_TIME_RADIO,
-        IDC_USE_PDH_RADIO, IDCANCEL, IDD_FAN_SETTINGS_DIALOG, IDD_GENERAL_SETTINGS_DIALOG,
+        IDC_APPLY_BUTTON, IDC_TAB1, IDCANCEL, IDD_FAN_SETTINGS_DIALOG, IDD_GENERAL_SETTINGS_DIALOG,
         IDD_OPTIONS_DIALOG, IDD_TASKBAR_SETTINGS_DIALOG, IDOK,
     };
     use crate::ui::dialogs::fan_settings;
-    use crate::ui::dialogs::helpers::{
-        COL_C0, COL_L1, COL_L2, COL_L3, COL_L4, combo_get_sel, combo_reset_and_fill, get_check,
-        get_dlg_i32, get_dlg_text, handle_mousewheel_scroll, handle_vscroll, init_rc_dialog,
-        measure_dialog_content_height, reposition_text_based_controls, set_check, set_dlg_text,
-        sync_vertical_scroll,
-    };
+    use crate::ui::dialogs::general_settings;
+    use crate::ui::dialogs::helpers::{get_dlg_text, init_rc_dialog, set_dlg_text};
     use crate::ui::dialogs::modern_chrome::{
-        WM_SIDEBAR_SELECT, create_options_sidebar, handle_warm_ctlcolor,
-        handle_warm_ctlcolor_cards, paint_options_chrome, set_sidebar_active,
-        style_dialog_children, style_dialog_children_on_surface,
+        WM_SIDEBAR_SELECT, create_options_sidebar, handle_warm_ctlcolor, paint_options_chrome,
+        set_sidebar_active, style_dialog_children_on_surface,
     };
-    use crate::ui::dialogs::sub_dialogs::show_select_connections_dialog;
     use crate::ui::dialogs::taskbar_settings;
     use crate::ui::theme::BG_SURFACE;
-    use crate::win32::{current_module, get_window_dpi, open_url_or_file, scale_dpi};
+    use crate::win32::{current_module, get_window_dpi, scale_dpi};
 
     const SIDEBAR_WIDTH_96: i32 = 184;
     const HEADER_HEIGHT_96: i32 = 54;
@@ -77,9 +54,6 @@ mod win {
 
     thread_local! {
         static DRAFT: RefCell<Option<OptionsDraft>> = const { RefCell::new(None) };
-        static GEN_SCROLL_Y: RefCell<i32> = const { RefCell::new(0) };
-        static GEN_CONTENT_H: RefCell<i32> = const { RefCell::new(820) };
-        static GEN_WHEEL_REMAINDER: RefCell<i32> = const { RefCell::new(0) };
         static OPTIONS_BASE_PAGE_WIDTH: RefCell<i32> = const { RefCell::new(0) };
     }
 
@@ -147,7 +121,6 @@ mod win {
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
-                // Ensure footer buttons use clean localized Chinese labels and blend into white footer.
                 if get_dlg_text(hwnd, IDOK).eq_ignore_ascii_case("OK") {
                     set_dlg_text(hwnd, IDOK, "确定");
                 }
@@ -193,7 +166,7 @@ mod win {
                         hinst,
                         PCWSTR(usize::from(IDD_GENERAL_SETTINGS_DIALOG) as *const u16),
                         hwnd,
-                        Some(general_tab_proc),
+                        Some(general_settings::general_tab_proc),
                         LPARAM(0),
                     )
                 }
@@ -208,15 +181,6 @@ mod win {
                     }
                 }
 
-                // Enable vertical scrollbar ONLY on the tall General Settings tab.
-                // Fan Control & Taskbar Settings use zero-scroll responsive single-screen dashboards.
-                if !p2.0.is_null() {
-                    unsafe {
-                        let st = GetWindowLongW(p2, GWL_STYLE) as u32;
-                        SetWindowLongW(p2, GWL_STYLE, (st | WS_VSCROLL.0) as i32);
-                    }
-                }
-
                 let init_tab = with_draft(|d| d.initial_tab).unwrap_or(0);
                 let sidebar = create_options_sidebar(hwnd, titles.clone(), init_tab);
                 with_draft_mut(|d| {
@@ -226,7 +190,7 @@ mod win {
                     d.active_tab = init_tab;
                 });
 
-                // Spacious modern default dimensions so Fan Control fits cleanly without scrolling.
+                // Spacious modern default dimensions so all 3 tabs fit cleanly without scrolling.
                 let dpi = get_window_dpi(hwnd);
                 let target_w = scale_dpi(900, dpi);
                 let target_h = scale_dpi(668, dpi);
@@ -468,312 +432,9 @@ mod win {
                 taskbar_settings::save_controls(pages[1], &mut d.cfg);
             }
             if !pages[2].0.is_null() {
-                save_general_tab(pages[2], &mut d.cfg);
+                general_settings::save_controls(pages[2], &mut d.cfg);
             }
         });
-    }
-
-    // --- Tab 2: IDD_GENERAL_SETTINGS_DIALOG ---
-
-    fn load_general_tab(hwnd: HWND, cfg: &AppConfig) {
-        let g = &cfg.general;
-        set_check(hwnd, IDC_CHECK_UPDATE_CHECK, g.check_update_when_start);
-        set_check(hwnd, IDC_GITHUB_RADIO, g.update_source == 0);
-        set_check(hwnd, IDC_GITEE_RADIO, g.update_source != 0);
-        set_check(hwnd, IDC_AUTO_RUN_CHECK, g.auto_start);
-        set_check(
-            hwnd,
-            IDC_AUTO_RUN_METHOD_REGESTRY_RADIO,
-            !g.auto_run_by_task_scheduler,
-        );
-        set_check(
-            hwnd,
-            IDC_AUTO_RUN_METHOD_TASK_SCHEDULE_RADIO,
-            g.auto_run_by_task_scheduler,
-        );
-
-        let langs = available_languages();
-        let mut lang_labels = vec![load_text("IDS_FOLLOWING_SYSTEM")];
-        let mut lang_sel = 0usize;
-        for (i, l) in langs.iter().enumerate() {
-            lang_labels.push(l.display_name.clone());
-            if !g.language_bcp47.is_empty() && l.bcp_47.eq_ignore_ascii_case(&g.language_bcp47) {
-                lang_sel = i + 1;
-            }
-        }
-        let lang_refs: Vec<&str> = lang_labels.iter().map(String::as_str).collect();
-        combo_reset_and_fill(hwnd, IDC_LANGUAGE_COMBO, &lang_refs, lang_sel);
-
-        set_check(hwnd, IDC_SAVE_TO_APPDATA_RADIO, !g.portable_mode);
-        set_check(hwnd, IDC_SAVE_TO_PROGRAM_DIR_RADIO, g.portable_mode);
-        set_check(hwnd, IDC_SHOW_NOTIFY_ICON_CHECK, g.show_notify_icon);
-
-        let n = &g.notifications;
-        set_check(hwnd, IDC_TODAY_TRAFFIC_TIP_CHECK, n.traffic_tip_enable);
-        set_dlg_text(
-            hwnd,
-            IDC_TODAY_TRAFFIC_TIP_EDIT,
-            &n.traffic_tip_value.to_string(),
-        );
-        combo_reset_and_fill(
-            hwnd,
-            IDC_TODAY_TRAFFIC_TIP_COMBO,
-            &["MB", "GB"],
-            usize::from(n.traffic_tip_unit.min(1)),
-        );
-        set_check(hwnd, IDC_MEMORY_USAGE_TIP_CHECK, n.memory_tip_enable);
-        set_dlg_text(
-            hwnd,
-            IDC_MEMORY_USAGE_TIP_EDIT,
-            &n.memory_tip_percent.to_string(),
-        );
-        set_check(hwnd, IDC_CPU_TEMP_TIP_CHECK, n.cpu_temp_tip_enable);
-        set_dlg_text(
-            hwnd,
-            IDC_CPU_TEMP_TIP_EDIT,
-            &n.cpu_temp_tip_celsius.to_string(),
-        );
-        set_check(hwnd, IDC_GPU_TEMP_TIP_CHECK, n.gpu_temp_tip_enable);
-        set_dlg_text(
-            hwnd,
-            IDC_GPU_TEMP_TIP_EDIT,
-            &n.gpu_temp_tip_celsius.to_string(),
-        );
-        set_check(hwnd, IDC_HDD_TEMP_TIP_CHECK, n.hdd_temp_tip_enable);
-        set_dlg_text(hwnd, IDC_HDD_TIP_EDIT, &n.hdd_temp_tip_celsius.to_string());
-        set_check(hwnd, IDC_MBD_TEMP_TIP_CHECK, n.mainboard_temp_tip_enable);
-        set_dlg_text(
-            hwnd,
-            IDC_MBD_TEMP_TIP_EDIT,
-            &n.mainboard_temp_tip_celsius.to_string(),
-        );
-
-        set_check(hwnd, IDC_CPU_CHECK, g.is_hardware_enabled(HI_CPU));
-        set_check(hwnd, IDC_GPU_CHECK, g.is_hardware_enabled(HI_GPU));
-        set_check(hwnd, IDC_HDD_CHECK, g.is_hardware_enabled(HI_HDD));
-        set_check(hwnd, IDC_MBD_CHECK, g.is_hardware_enabled(HI_MBD));
-
-        set_check(hwnd, IDC_SHOW_ALL_CONNECTION_CHECK, g.show_all_interface);
-        set_check(hwnd, IDC_USE_CPU_TIME_RADIO, !g.cpu_usage_by_pdh);
-        set_check(hwnd, IDC_USE_PDH_RADIO, g.cpu_usage_by_pdh);
-        set_dlg_text(
-            hwnd,
-            IDC_MONITOR_SPAN_EDIT,
-            &g.refresh_interval_ms.to_string(),
-        );
-    }
-
-    fn save_general_tab(hwnd: HWND, cfg: &mut AppConfig) {
-        let g = &mut cfg.general;
-        g.check_update_when_start = get_check(hwnd, IDC_CHECK_UPDATE_CHECK);
-        g.update_source = u8::from(get_check(hwnd, IDC_GITEE_RADIO));
-        g.auto_start = get_check(hwnd, IDC_AUTO_RUN_CHECK);
-        g.auto_run_by_task_scheduler = get_check(hwnd, IDC_AUTO_RUN_METHOD_TASK_SCHEDULE_RADIO);
-
-        let lang_sel = combo_get_sel(hwnd, IDC_LANGUAGE_COMBO);
-        let langs = available_languages();
-        g.language_bcp47 = if lang_sel == 0 {
-            String::new()
-        } else {
-            langs
-                .get(lang_sel - 1)
-                .map(|l| l.bcp_47.clone())
-                .unwrap_or_default()
-        };
-
-        g.portable_mode = get_check(hwnd, IDC_SAVE_TO_PROGRAM_DIR_RADIO);
-        g.show_notify_icon = get_check(hwnd, IDC_SHOW_NOTIFY_ICON_CHECK);
-
-        g.notifications.traffic_tip_enable = get_check(hwnd, IDC_TODAY_TRAFFIC_TIP_CHECK);
-        g.notifications.traffic_tip_value =
-            get_dlg_i32(hwnd, IDC_TODAY_TRAFFIC_TIP_EDIT, 200).max(1) as u64;
-        g.notifications.traffic_tip_unit =
-            combo_get_sel(hwnd, IDC_TODAY_TRAFFIC_TIP_COMBO).min(1) as u8;
-        g.notifications.memory_tip_enable = get_check(hwnd, IDC_MEMORY_USAGE_TIP_CHECK);
-        g.notifications.memory_tip_percent =
-            get_dlg_i32(hwnd, IDC_MEMORY_USAGE_TIP_EDIT, 80).clamp(1, 100) as u8;
-        g.notifications.cpu_temp_tip_enable = get_check(hwnd, IDC_CPU_TEMP_TIP_CHECK);
-        g.notifications.cpu_temp_tip_celsius =
-            get_dlg_i32(hwnd, IDC_CPU_TEMP_TIP_EDIT, 80).clamp(30, 120) as u8;
-        g.notifications.gpu_temp_tip_enable = get_check(hwnd, IDC_GPU_TEMP_TIP_CHECK);
-        g.notifications.gpu_temp_tip_celsius =
-            get_dlg_i32(hwnd, IDC_GPU_TEMP_TIP_EDIT, 80).clamp(30, 120) as u8;
-        g.notifications.hdd_temp_tip_enable = get_check(hwnd, IDC_HDD_TEMP_TIP_CHECK);
-        g.notifications.hdd_temp_tip_celsius =
-            get_dlg_i32(hwnd, IDC_HDD_TIP_EDIT, 80).clamp(30, 120) as u8;
-        g.notifications.mainboard_temp_tip_enable = get_check(hwnd, IDC_MBD_TEMP_TIP_CHECK);
-        g.notifications.mainboard_temp_tip_celsius =
-            get_dlg_i32(hwnd, IDC_MBD_TEMP_TIP_EDIT, 80).clamp(30, 120) as u8;
-
-        g.set_hardware_enabled(HI_CPU, get_check(hwnd, IDC_CPU_CHECK));
-        g.set_hardware_enabled(HI_GPU, get_check(hwnd, IDC_GPU_CHECK));
-        g.set_hardware_enabled(HI_HDD, get_check(hwnd, IDC_HDD_CHECK));
-        g.set_hardware_enabled(HI_MBD, get_check(hwnd, IDC_MBD_CHECK));
-
-        g.show_all_interface = get_check(hwnd, IDC_SHOW_ALL_CONNECTION_CHECK);
-        g.cpu_usage_by_pdh = get_check(hwnd, IDC_USE_PDH_RADIO);
-        g.refresh_interval_ms =
-            get_dlg_i32(hwnd, IDC_MONITOR_SPAN_EDIT, 1000).clamp(200, 30_000) as u32;
-    }
-
-    unsafe extern "system" fn general_tab_proc(
-        hwnd: HWND,
-        msg: u32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-    ) -> isize {
-        let content_h = GEN_CONTENT_H.with(|h| *h.borrow());
-        match msg {
-            WM_INITDIALOG => {
-                translate_dialog(hwnd);
-                reposition_general_controls(hwnd);
-                if let Ok(btn) = unsafe { GetDlgItem(hwnd, i32::from(IDC_PLUGIN_MANAGE_BUTTON)) } {
-                    let _ = unsafe { ShowWindow(btn, SW_HIDE) };
-                }
-                style_dialog_children(hwnd, &[]);
-                let measured =
-                    measure_dialog_content_height(hwnd, scale_dpi(12, get_window_dpi(hwnd)));
-                GEN_CONTENT_H.with(|h| *h.borrow_mut() = measured);
-                GEN_SCROLL_Y.with(|y| *y.borrow_mut() = 0);
-                with_draft(|d| load_general_tab(hwnd, &d.cfg));
-                1
-            }
-            WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN
-            | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
-                handle_warm_ctlcolor_cards(hwnd, msg, wparam, lparam).unwrap_or(0)
-            }
-            WM_SIZE => {
-                let mut scroll_y = GEN_SCROLL_Y.with(|y| *y.borrow());
-                sync_vertical_scroll(hwnd, &mut scroll_y, content_h);
-                GEN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
-                1
-            }
-            WM_SHOWWINDOW if wparam.0 != 0 => {
-                let mut scroll_y = GEN_SCROLL_Y.with(|y| *y.borrow());
-                sync_vertical_scroll(hwnd, &mut scroll_y, content_h);
-                GEN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
-                1
-            }
-            WM_VSCROLL => {
-                let mut scroll_y = GEN_SCROLL_Y.with(|y| *y.borrow());
-                handle_vscroll(hwnd, wparam, &mut scroll_y, content_h);
-                GEN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
-                1
-            }
-            WM_MOUSEWHEEL => {
-                let mut scroll_y = GEN_SCROLL_Y.with(|y| *y.borrow());
-                let mut wheel_rem = GEN_WHEEL_REMAINDER.with(|r| *r.borrow());
-                handle_mousewheel_scroll(hwnd, wparam, &mut scroll_y, content_h, &mut wheel_rem);
-                GEN_SCROLL_Y.with(|y| *y.borrow_mut() = scroll_y);
-                GEN_WHEEL_REMAINDER.with(|r| *r.borrow_mut() = wheel_rem);
-                1
-            }
-            WM_COMMAND => {
-                let id = (wparam.0 & 0xFFFF) as u16;
-                match id {
-                    IDC_CHECK_NOW_BUTTON => {
-                        open_url_or_file("https://github.com/buglyz/FlowEC/releases");
-                        1
-                    }
-                    IDC_RESET_AUTO_RUN_BUTTON => {
-                        let _ = autostart::set_auto_start(get_check(hwnd, IDC_AUTO_RUN_CHECK));
-                        1
-                    }
-                    IDC_OPEN_CONFIG_PATH_BUTTON => {
-                        let dir = AppConfig::data_dir().to_string_lossy().into_owned();
-                        open_url_or_file(&dir);
-                        1
-                    }
-                    IDC_RESTORE_DEFAULT_TIME_SPAN_BUTTON => {
-                        set_dlg_text(hwnd, IDC_MONITOR_SPAN_EDIT, "1000");
-                        1
-                    }
-                    IDC_SELECT_CONNECTIONS_BUTTON => {
-                        if let Some((all, mut hidden)) = with_draft(|d| {
-                            (
-                                d.adapter_names.clone(),
-                                d.cfg.general.connections_hide.clone(),
-                            )
-                        }) && show_select_connections_dialog(hwnd, &all, &mut hidden)
-                        {
-                            with_draft_mut(|d| d.cfg.general.connections_hide = hidden);
-                        }
-                        1
-                    }
-                    _ => 0,
-                }
-            }
-            _ => 0,
-        }
-    }
-
-    /// Direct port of `CGeneralSettingsDlg::InitializeControls` (`GeneralSettingsDlg.cpp:69-134`).
-    fn reposition_general_controls(hwnd: HWND) {
-        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_CHECK_NOW_BUTTON, 16)]);
-        reposition_text_based_controls(
-            hwnd,
-            &[
-                (COL_L4, IDC_UPDATE_SORUCE_STATIC, 0),
-                (COL_L3, IDC_GITHUB_RADIO, 0),
-                (COL_L2, IDC_GITEE_RADIO, 0),
-            ],
-        );
-        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_RESET_AUTO_RUN_BUTTON, 16)]);
-        reposition_text_based_controls(
-            hwnd,
-            &[
-                (COL_L4, IDC_LANGUAGE_STATIC, 0),
-                (COL_L3, IDC_LANGUAGE_COMBO, 0),
-            ],
-        );
-        reposition_text_based_controls(
-            hwnd,
-            &[
-                (COL_L4, IDC_TODAY_TRAFFIC_TIP_CHECK, 24),
-                (COL_L3, IDC_TODAY_TRAFFIC_TIP_EDIT, 0),
-                (COL_L2, IDC_TODAY_TRAFFIC_TIP_COMBO, 0),
-                (COL_L1, IDC_TODAY_TRAFFIC_BACK_STATIC, 0),
-            ],
-        );
-        reposition_text_based_controls(
-            hwnd,
-            &[
-                (COL_L4, IDC_MEMORY_USAGE_TIP_CHECK, 24),
-                (COL_L3, IDC_MEMORY_USAGE_TIP_EDIT, 0),
-                (COL_L2, IDC_MEMORY_USAGE_BACK_STATIC, 0),
-                (COL_L4, IDC_CPU_TEMP_TIP_CHECK, 24),
-                (COL_L3, IDC_CPU_TEMP_TIP_EDIT, 0),
-                (COL_L2, IDC_CPU_TEMP_STATIC, 0),
-                (COL_L4, IDC_GPU_TEMP_TIP_CHECK, 24),
-                (COL_L3, IDC_GPU_TEMP_TIP_EDIT, 0),
-                (COL_L2, IDC_GPU_TEMP_STATIC, 0),
-                (COL_L4, IDC_HDD_TEMP_TIP_CHECK, 24),
-                (COL_L3, IDC_HDD_TIP_EDIT, 0),
-                (COL_L2, IDC_HDD_STATIC, 0),
-                (COL_L4, IDC_MBD_TEMP_TIP_CHECK, 24),
-                (COL_L3, IDC_MBD_TEMP_TIP_EDIT, 0),
-                (COL_L2, IDC_MBD_TEMP_STATIC, 0),
-            ],
-        );
-        reposition_text_based_controls(
-            hwnd,
-            &[
-                (COL_L1, IDC_SELECT_HDD_STATIC, 0),
-                (COL_C0, IDC_SELECT_HARD_DISK_COMBO, 0),
-                (COL_L1, IDC_SELECT_CPU_STATIC, 0),
-                (COL_C0, IDC_SELECT_CPU_COMBO, 0),
-            ],
-        );
-        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_SELECT_CONNECTIONS_BUTTON, 32)]);
-        reposition_text_based_controls(
-            hwnd,
-            &[
-                (COL_L4, IDC_MONITOR_INTERVAL_STATIC, 0),
-                (COL_L3, IDC_MONITOR_SPAN_EDIT, 0),
-                (COL_L2, IDC_MILLISECONDS_STATIC, 0),
-                (COL_L1, IDC_RESTORE_DEFAULT_TIME_SPAN_BUTTON, 16),
-            ],
-        );
     }
 
     #[cfg(test)]

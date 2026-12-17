@@ -28,7 +28,6 @@ use crate::ui::dialogs::modern_controls::{
 };
 use crate::ui::surface_draw::{
     draw_hline, draw_icon_fan, draw_icon_sliders, draw_icon_taskbar, fill_rounded_rect,
-    stroke_rounded_rect,
 };
 use crate::ui::theme::{
     ACCENT, ACCENT_SOFT_TEXT, BG_ACTIVE_PILL, BG_HOVER, BG_PAPER, BG_SIDEBAR, BG_SURFACE,
@@ -192,91 +191,6 @@ pub fn handle_warm_ctlcolor(hwnd: HWND, msg: u32, wparam: WPARAM) -> Option<isiz
             Some(surface_brush().0 as isize)
         }
         _ => None,
-    }
-}
-
-/// Handle `WM_CTLCOLOR*` and `WM_ERASEBKGND` for card-backed settings pages: paints anti-aliased
-/// pure-white rounded cards behind every visible `BS_GROUPBOX` and automatically returns the
-/// matching surface brush for controls inside those cards.
-pub fn handle_warm_ctlcolor_cards(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> Option<isize> {
-    match msg {
-        WM_ERASEBKGND => {
-            let hdc = HDC(wparam.0 as *mut c_void);
-            paint_warm_card_backdrop(hwnd, hdc);
-            Some(1)
-        }
-        WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
-            let hdc = HDC(wparam.0 as *mut c_void);
-            let child = HWND(lparam.0 as *mut c_void);
-            let inside_card = if !child.0.is_null() {
-                let groups = collect_visible_groupbox_rects(hwnd);
-                is_child_inside_any_rect(hwnd, child, &groups)
-            } else {
-                false
-            };
-            unsafe {
-                SetBkMode(hdc, TRANSPARENT);
-                SetTextColor(hdc, COLORREF(TEXT_PRIMARY));
-            }
-            if inside_card {
-                Some(surface_brush().0 as isize)
-            } else {
-                Some(paper_brush().0 as isize)
-            }
-        }
-        _ => handle_warm_ctlcolor(hwnd, msg, wparam),
-    }
-}
-
-fn paint_warm_card_backdrop(hwnd: HWND, hdc: HDC) {
-    let mut rc = RECT::default();
-    if unsafe { GetClientRect(hwnd, &mut rc) }.is_err() {
-        return;
-    }
-    let w = rc.right - rc.left;
-    let h = rc.bottom - rc.top;
-    let groups = collect_visible_groupbox_rects(hwnd);
-    if groups.is_empty() {
-        let _ = unsafe { FillRect(hdc, &rc, paper_brush()) };
-        return;
-    }
-    if let Some(mut dib) = OffscreenDib::new(hdc, w, h) {
-        let dpi = get_window_dpi(hwnd);
-        let f = |px: f32| px * (dpi.max(96) as f32) / 96.0;
-        let radius = f(10.0);
-
-        dib.fill_solid(BG_PAPER);
-        let buf = dib.pixels_mut();
-        for gr in groups {
-            let x0 = (gr.left as f32).max(0.5);
-            let y0 = (gr.top as f32).max(0.5);
-            let x1 = (gr.right as f32).min(w as f32 - 0.5);
-            let y1 = (gr.bottom as f32).min(h as f32 - 0.5);
-            if x1 - x0 > 12.0 && y1 - y0 > 12.0 {
-                fill_rounded_rect(buf, w, h, x0, y0, x1, y1, radius, BG_SURFACE, 255);
-                stroke_rounded_rect(
-                    buf,
-                    w,
-                    h,
-                    x0,
-                    y0,
-                    x1,
-                    y1,
-                    radius,
-                    f(1.0),
-                    BORDER_SUBTLE,
-                    255,
-                );
-            }
-        }
-        dib.blit(hdc);
-    } else {
-        let _ = unsafe { FillRect(hdc, &rc, paper_brush()) };
     }
 }
 
