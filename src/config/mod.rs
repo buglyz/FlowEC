@@ -712,7 +712,10 @@ mod tests {
         if let Ok(cfg) = parsed {
             assert_eq!(cfg.general.refresh_interval_ms, 500);
             assert_eq!(cfg.taskbar.item_space, 6);
-            assert_eq!(cfg.taskbar.public.double_click_action, DoubleClickAction::None);
+            assert_eq!(
+                cfg.taskbar.public.double_click_action,
+                DoubleClickAction::None
+            );
         }
     }
 }

@@ -696,10 +696,7 @@ mod win {
             const { RefCell::new(BTreeMap::new()) };
     }
 
-    pub fn show_display_text_dialog(
-        owner: HWND,
-        disp_str: &mut BTreeMap<String, String>,
-    ) -> bool {
+    pub fn show_display_text_dialog(owner: HWND, disp_str: &mut BTreeMap<String, String>) -> bool {
         DISP_TEXT_STATE.with(|s| *s.borrow_mut() = disp_str.clone());
         let ret = unsafe {
             DialogBoxParamW(
