@@ -381,15 +381,7 @@ pub fn paint_general_dashboard(
         "告警通知阈值",
         dpi,
     );
-    draw_card_header(
-        buf,
-        w,
-        h,
-        &l.card_hardware,
-        l.hw_divider_y,
-        "硬件监控",
-        dpi,
-    );
+    draw_card_header(buf, w, h, &l.card_hardware, l.hw_divider_y, "硬件监控", dpi);
     draw_card_header(
         buf,
         w,
