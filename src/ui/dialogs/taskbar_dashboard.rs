@@ -159,8 +159,8 @@ impl TaskbarDashLayout {
         let order_btn = rect(disp_text_btn.left - s(6) - s(108), r1_y, s(108), btn_h);
 
         let font_lbl = rect(c1_x0, r1_y, s(28), btn_h);
-        let font_edit_w = ((order_btn.left - font_lbl.right - s(170)).clamp(s(92), s(148)))
-            .min(c1_iw / 3);
+        let font_edit_w =
+            ((order_btn.left - font_lbl.right - s(170)).clamp(s(92), s(148))).min(c1_iw / 3);
         let font_edit = rect(font_lbl.right + s(4), r1_y + edit_off, font_edit_w, edit_h);
         let size_lbl = rect(font_edit.right + s(10), r1_y, s(28), btn_h);
         let size_edit = rect(size_lbl.right + s(4), r1_y + edit_off, s(38), edit_h);
