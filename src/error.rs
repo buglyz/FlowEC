@@ -15,9 +15,6 @@ pub enum AppError {
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
 
-    #[error("image decode error: {0}")]
-    Image(#[from] image::ImageError),
-
     #[error("Win32 API error: {0}")]
     Win32(String),
 
