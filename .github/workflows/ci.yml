@@ -75,6 +75,21 @@ jobs:
           Copy-Item "README.md" "$dist/"
           Compress-Archive -Path "$dist/*" -DestinationPath "dist/FlowEC-windows-x86_64.zip" -Force
 
+      - name: Download and verify PawnIO 2.2.0 installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pawnUrl = "https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe"
+          $expectedSha = "1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032"
+          $pawnOut = "dist/PawnIO_setup.exe"
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Invoke-WebRequest -Uri $pawnUrl -OutFile $pawnOut -TimeoutSec 60
+          $actualSha = (Get-FileHash -Path $pawnOut -Algorithm SHA256).Hash
+          if ($actualSha -ne $expectedSha) {
+            throw "PawnIO_setup.exe SHA-256 mismatch: expected $expectedSha, got $actualSha"
+          }
+          Write-Host "Verified PawnIO_setup.exe SHA-256: $actualSha"
+
       - name: Build Windows installer (Inno Setup)
         shell: pwsh
         run: |
@@ -91,6 +106,7 @@ jobs:
           $isccArgs = @(
             "/DMyAppVersion=$ver",
             "/DSourceDir=..\dist\FlowEC-windows-x86_64",
+            "/DPawnIoSetup=..\dist\PawnIO_setup.exe",
             "/DOutputDir=..\dist",
             "/DOutputBaseFilename=FlowEC-Setup-x64"
           )

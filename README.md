@@ -51,5 +51,5 @@
 ## 运行要求
 
 1. Windows 10 / 11（x64），管理员权限运行。
-2. 已安装 **PawnIO 2.x** 驱动（`winget install namazso.PawnIO`）。
-3. **安装包一键安装（推荐）**：从 [Releases](https://github.com/buglyz/FlowEC/releases/latest) 下载 `FlowEC-*-Setup-x64.exe`，双击安装即可自动部署程序、语言包与 `pawnio/LpcACPIEC.bin`，并支持覆盖升级自动关闭旧进程、清理历史遗留文件与干净卸载。如需绿色便携版，也可下载对应 `.zip` 解压后运行 `FlowEC.exe`。
+2. **安装包一键安装（推荐）**：从 [Releases](https://github.com/buglyz/FlowEC/releases/latest) 下载 `FlowEC-*-Setup-x64.exe`，双击安装即可自动部署程序、语言包与 `pawnio/LpcACPIEC.bin`；若检测到系统未安装 **PawnIO 2.x** 驱动，安装包将自动离线静默安装官方签名的 PawnIO 2.2.0 驱动（已安装 2.x 则自动跳过），并支持覆盖升级自动关闭旧进程、清理历史遗留文件与干净卸载。
+3. **绿色便携版**：如需免安装使用，可下载对应 `.zip` 解压后以管理员权限运行 `FlowEC.exe`；便携版需手动确保系统已安装 **PawnIO 2.x** 驱动（`winget install namazso.PawnIO`）。
