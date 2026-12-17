@@ -150,10 +150,6 @@ mod win {
             Some(tb)
         }
 
-        pub fn hwnd(&self) -> HWND {
-            self.hwnd
-        }
-
         /// Re-attach to taskbar (called at startup, after `TaskbarCreated`, or display changes).
         pub fn attach_to_taskbar(&mut self, cfg: &AppConfig) {
             self.reset_classical_taskbar();

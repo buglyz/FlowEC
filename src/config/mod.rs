@@ -48,31 +48,6 @@ impl FontInfo {
         let effective_dpi = if dpi == 0 { 96 } else { dpi } as i32;
         -((self.size.clamp(5, 72) * effective_dpi + 36) / 72)
     }
-
-    #[allow(dead_code)]
-    pub fn style_bits(&self) -> u32 {
-        let mut bits = 0u32;
-        if self.bold {
-            bits |= 1 << 0;
-        }
-        if self.italic {
-            bits |= 1 << 1;
-        }
-        if self.underline {
-            bits |= 1 << 2;
-        }
-        if self.strike_out {
-            bits |= 1 << 3;
-        }
-        bits
-    }
-
-    pub fn set_style_bits(&mut self, bits: u32) {
-        self.bold = (bits & (1 << 0)) != 0;
-        self.italic = (bits & (1 << 1)) != 0;
-        self.underline = (bits & (1 << 2)) != 0;
-        self.strike_out = (bits & (1 << 3)) != 0;
-    }
 }
 
 /// Upstream `TaskbarItemColor` (separate label & value colors per display item).
