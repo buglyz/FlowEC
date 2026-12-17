@@ -3,13 +3,13 @@ pub mod resources;
 
 #[cfg(windows)]
 pub use resources::{
-    current_module, load_app_icon, load_bitmap_resource, load_notify_icon, load_small_app_icon,
-    open_url_or_file, pick_color_dialog, pick_font_dialog,
+    current_module, load_app_icon, load_small_app_icon, open_url_or_file, pick_color_dialog,
+    pick_font_dialog,
 };
 
 #[cfg(windows)]
 use windows::Win32::Foundation::{
-    BOOL, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, RECT,
+    BOOL, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM,
 };
 
 /// Encode a Rust `&str` as a NUL-terminated UTF-16 vector for Win32 wide APIs.
@@ -84,56 +84,6 @@ pub fn get_window_dpi(hwnd: HWND) -> i32 {
 
 pub fn scale_dpi(pixel: i32, dpi: i32) -> i32 {
     pixel * dpi.max(96) / 96
-}
-
-#[cfg(windows)]
-pub fn is_foreground_fullscreen(ignore_hwnd: HWND) -> bool {
-    use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetWindowRect,
-    };
-
-    // SAFETY: Standard read-only Win32 queries on foreground window and monitor geometry.
-    unsafe {
-        let fg = GetForegroundWindow();
-        if fg.0.is_null() || fg == ignore_hwnd {
-            return false;
-        }
-        let mut class_buf = [0u16; 64];
-        let len = GetClassNameW(fg, &mut class_buf) as usize;
-        let class_name = String::from_utf16_lossy(&class_buf[..len]);
-        if matches!(
-            class_name.as_str(),
-            "Progman"
-                | "WorkerW"
-                | "Shell_TrayWnd"
-                | "Shell_SecondaryTrayWnd"
-                | "Windows.UI.Core.CoreWindow"
-                | "XamlExplorerHostIslandWindow"
-        ) {
-            return false;
-        }
-
-        let mut fg_rect = RECT::default();
-        if GetWindowRect(fg, &mut fg_rect).is_err() {
-            return false;
-        }
-        let monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-        let mut mi = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if !GetMonitorInfoW(monitor, &mut mi).as_bool() {
-            return false;
-        }
-        let m = mi.rcMonitor;
-        fg_rect.left <= m.left
-            && fg_rect.top <= m.top
-            && fg_rect.right >= m.right
-            && fg_rect.bottom >= m.bottom
-    }
 }
 
 #[cfg(windows)]

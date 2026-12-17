@@ -27,8 +27,8 @@ use crate::ui::dialogs::modern_controls::{
     install_radio_subclass, install_trackbar_subclass,
 };
 use crate::ui::surface_draw::{
-    draw_hline, draw_icon_fan, draw_icon_sliders, draw_icon_taskbar, draw_icon_window,
-    fill_rounded_rect, stroke_rounded_rect,
+    draw_hline, draw_icon_fan, draw_icon_sliders, draw_icon_taskbar, fill_rounded_rect,
+    stroke_rounded_rect,
 };
 use crate::ui::theme::{
     ACCENT, ACCENT_SOFT_TEXT, BG_ACTIVE_PILL, BG_HOVER, BG_PAPER, BG_SIDEBAR, BG_SURFACE,
@@ -47,7 +47,7 @@ const BS_RADIOBUTTON_U32: u32 = 0x0000_0004;
 const BS_GROUPBOX_U32: u32 = 0x0000_0007;
 const BS_AUTORADIOBUTTON_U32: u32 = 0x0000_0009;
 
-const SIDEBAR_CLASS_NAME: &str = "TrafficMonitorWarmPaperSidebar";
+const SIDEBAR_CLASS_NAME: &str = "FlowECWarmPaperSidebar";
 
 /// Custom message sent by the Options sidebar to its parent when the user picks a tab.
 pub const WM_SIDEBAR_SELECT: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 210;
@@ -814,7 +814,7 @@ fn paint_sidebar(hwnd: HWND) {
                         let icon_cy = ((y0 + y1) as f32) * 0.5;
                         let icon_sz = f(14.5);
                         match idx {
-                            0 => draw_icon_window(
+                            0 => draw_icon_fan(
                                 dib.pixels_mut(),
                                 w,
                                 h,
@@ -832,16 +832,7 @@ fn paint_sidebar(hwnd: HWND) {
                                 icon_sz,
                                 icon_col,
                             ),
-                            2 => draw_icon_sliders(
-                                dib.pixels_mut(),
-                                w,
-                                h,
-                                icon_cx,
-                                icon_cy,
-                                icon_sz,
-                                icon_col,
-                            ),
-                            _ => draw_icon_fan(
+                            _ => draw_icon_sliders(
                                 dib.pixels_mut(),
                                 w,
                                 h,

@@ -69,9 +69,7 @@ jobs:
         run: |
           $dist = "dist/FlowEC-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          New-Item -ItemType Directory -Force -Path "$dist/plugins" | Out-Null
           Copy-Item "target/x86_64-pc-windows-msvc/release/FlowEC.exe" "$dist/"
-          Copy-Item -Recurse "assets/skins" "$dist/skins"
           Copy-Item -Recurse "assets/language" "$dist/language"
           Copy-Item -Recurse "assets/pawnio" "$dist/pawnio"
           Copy-Item "README.md" "$dist/"

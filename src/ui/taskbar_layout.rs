@@ -8,24 +8,16 @@ use windows::Win32::Graphics::Gdi::HFONT;
 
 use crate::config::{AppConfig, DisplayItem};
 use crate::monitor::format::taskbar_sample_text;
-use crate::plugin::PluginManager;
 use crate::ui::render::measure_text_width_for_font;
 use crate::win32::scale_dpi;
 
 /// Upstream `#define TASKBAR_GRAPH_STEP 5`.
 pub const TASKBAR_GRAPH_STEP: usize = 5;
 
-/// Upstream `CommonDisplayItem` for taskbar items (built-in or plugin).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum TaskbarItemKey {
-    Builtin(DisplayItem),
-    Plugin(String),
-}
-
 /// Measured widths and computed target rectangle for one taskbar item.
 #[derive(Debug, Clone)]
 pub struct MeasuredTaskbarItem {
-    pub key: TaskbarItemKey,
+    pub item: DisplayItem,
     pub label_width: i32,
     pub value_width: i32,
     pub is_double_line: bool,
@@ -52,13 +44,13 @@ pub struct TaskbarLayoutResult {
 /// Rolling usage history buffer matching `CTaskBarDlg::AddHisToList` + `TryDrawGraph`.
 #[derive(Debug, Default)]
 pub struct UsageHistoryBuffer {
-    series: BTreeMap<TaskbarItemKey, VecDeque<i32>>,
-    counts: BTreeMap<TaskbarItemKey, usize>,
+    series: BTreeMap<DisplayItem, VecDeque<i32>>,
+    counts: BTreeMap<DisplayItem, usize>,
 }
 
 impl UsageHistoryBuffer {
-    pub fn push_sample(&mut self, key: TaskbarItemKey, usage_percent: i32, max_len: usize) {
-        let count = self.counts.entry(key.clone()).or_insert(0);
+    pub fn push_sample(&mut self, key: DisplayItem, usage_percent: i32, max_len: usize) {
+        let count = self.counts.entry(key).or_insert(0);
         let list = self.series.entry(key).or_default();
 
         if (*count).is_multiple_of(TASKBAR_GRAPH_STEP) {
@@ -80,8 +72,8 @@ impl UsageHistoryBuffer {
     }
 
     /// Returns averaged history values (skipping index 0 which is still accumulating, matching upstream).
-    pub fn history_for(&self, key: &TaskbarItemKey) -> Option<&VecDeque<i32>> {
-        self.series.get(key)
+    pub fn history_for(&self, key: DisplayItem) -> Option<&VecDeque<i32>> {
+        self.series.get(&key)
     }
 }
 
@@ -101,7 +93,6 @@ pub fn calculate_netspeed_percent(net_speed_bps: f64, max_bytes: u64) -> i32 {
 /// Direct port of `CTaskBarDlg::CalculateWindowSize()`.
 pub fn calculate_taskbar_layout(
     cfg: &AppConfig,
-    plugins: &PluginManager,
     font: HFONT,
     dpi: i32,
     total_mem_bytes: u64,
@@ -113,45 +104,14 @@ pub fn calculate_taskbar_layout(
     let item_space = scale_dpi(tb.item_space, dpi);
     let v_margin = scale_dpi(tb.vertical_margin, dpi);
 
-    // 1. Collect ordered enabled items (built-in in configured order, followed by enabled plugin items)
     let mut items: Vec<MeasuredTaskbarItem> = Vec::new();
     for di in tb.ordered_active_builtins() {
-        let label = tb.public.label_for(di, false);
+        let label = tb.public.label_for(di);
         let sample = taskbar_sample_text(di, tb, total_mem_bytes);
         items.push(MeasuredTaskbarItem {
-            key: TaskbarItemKey::Builtin(di),
+            item: di,
             label_width: measure_text_width_for_font(&tb.public.font, dpi, font, &label),
             value_width: measure_text_width_for_font(&tb.public.font, dpi, font, &sample),
-            is_double_line: false,
-            rect: RECT::default(),
-        });
-    }
-
-    for entry in &plugins.items {
-        if !tb.plugin_display_items.contains(&entry.item_id) {
-            continue;
-        }
-        let (label_w, value_w) = if entry.is_custom_draw() {
-            (
-                0,
-                entry
-                    .item_width(std::ptr::null_mut(), dpi)
-                    .max(scale_dpi(24, dpi)),
-            )
-        } else {
-            let label = tb
-                .public
-                .plugin_label_for(&entry.item_id, &entry.label_text());
-            let sample = entry.sample_text();
-            (
-                measure_text_width_for_font(&tb.public.font, dpi, font, &label),
-                measure_text_width_for_font(&tb.public.font, dpi, font, &sample),
-            )
-        };
-        items.push(MeasuredTaskbarItem {
-            key: TaskbarItemKey::Plugin(entry.item_id.clone()),
-            label_width: label_w,
-            value_width: value_w,
             is_double_line: false,
             rect: RECT::default(),
         });
@@ -160,12 +120,12 @@ pub fn calculate_taskbar_layout(
     if items.is_empty() {
         let di = DisplayItem::Upload;
         items.push(MeasuredTaskbarItem {
-            key: TaskbarItemKey::Builtin(di),
+            item: di,
             label_width: measure_text_width_for_font(
                 &tb.public.font,
                 dpi,
                 font,
-                &tb.public.label_for(di, false),
+                &tb.public.label_for(di),
             ),
             value_width: measure_text_width_for_font(
                 &tb.public.font,
@@ -218,57 +178,27 @@ pub fn calculate_taskbar_layout(
             let mut first_idx: Option<usize> = None;
 
             for i in 0..items.len() {
-                let double_exclusive = match &items[i].key {
-                    TaskbarItemKey::Plugin(pid) => plugins
-                        .find_item_by_id(pid)
-                        .is_some_and(|e| e.is_double_line_exclusive()),
-                    TaskbarItemKey::Builtin(_) => false,
-                };
-
-                if double_exclusive {
-                    if let Some(prev) = first_idx.take() {
-                        let col_w = max_width0;
-                        items[prev].rect = RECT {
-                            left: cur_x,
-                            top: 0,
-                            right: cur_x + col_w,
-                            bottom: window_height,
-                        };
-                        items[prev].is_double_line = true;
-                        cur_x += col_w + item_space;
-                    }
-                    let col_w = items[i].max_width();
+                items[i].is_double_line = false;
+                if let Some(prev) = first_idx.take() {
+                    let col_w = width0.max(items[i].total_width());
+                    items[prev].rect.right = cur_x + col_w;
                     items[i].rect = RECT {
                         left: cur_x,
-                        top: 0,
+                        top: y_down,
                         right: cur_x + col_w,
-                        bottom: window_height,
+                        bottom: y_down + item_h,
                     };
-                    items[i].is_double_line = true;
                     cur_x += col_w + item_space;
                 } else {
-                    items[i].is_double_line = false;
-                    if let Some(prev) = first_idx.take() {
-                        let col_w = width0.max(items[i].total_width());
-                        items[prev].rect.right = cur_x + col_w;
-                        items[i].rect = RECT {
-                            left: cur_x,
-                            top: y_down,
-                            right: cur_x + col_w,
-                            bottom: y_down + item_h,
-                        };
-                        cur_x += col_w + item_space;
-                    } else {
-                        width0 = items[i].total_width();
-                        max_width0 = items[i].max_width();
-                        items[i].rect = RECT {
-                            left: cur_x,
-                            top: y_up,
-                            right: cur_x + width0,
-                            bottom: y_up + item_h,
-                        };
-                        first_idx = Some(i);
-                    }
+                    width0 = items[i].total_width();
+                    max_width0 = items[i].max_width();
+                    items[i].rect = RECT {
+                        left: cur_x,
+                        top: y_up,
+                        right: cur_x + width0,
+                        bottom: y_up + item_h,
+                    };
+                    first_idx = Some(i);
                 }
             }
 
@@ -291,18 +221,8 @@ pub fn calculate_taskbar_layout(
             window_width = window_width.max(it.total_width());
         }
         let max_item_w = window_width.min((taskbar_width - scale_dpi(2, dpi)).max(24));
+        let item_h = taskbar_wnd_height / 2;
         for it in &mut items {
-            let double_exclusive = match &it.key {
-                TaskbarItemKey::Plugin(pid) => plugins
-                    .find_item_by_id(pid)
-                    .is_some_and(|e| e.is_double_line_exclusive()),
-                TaskbarItemKey::Builtin(_) => false,
-            };
-            let item_h = if double_exclusive {
-                taskbar_wnd_height
-            } else {
-                taskbar_wnd_height / 2
-            };
             it.rect = RECT {
                 left: 0,
                 top: window_height,
@@ -342,33 +262,33 @@ mod tests {
 
     #[test]
     fn usage_history_averages_each_five_samples_and_keeps_series_separate() {
-        let first = TaskbarItemKey::Builtin(DisplayItem::Cpu);
-        let second = TaskbarItemKey::Builtin(DisplayItem::GpuUsage);
+        let first = DisplayItem::Cpu;
+        let second = DisplayItem::GpuUsage;
         let mut history = UsageHistoryBuffer::default();
 
         for value in [5, 10, 15, 20, 25, 9] {
-            history.push_sample(first.clone(), value, 8);
+            history.push_sample(first, value, 8);
         }
-        history.push_sample(second.clone(), 70, 8);
+        history.push_sample(second, 70, 8);
 
         let first_values = history
-            .history_for(&first)
+            .history_for(first)
             .map(|values| values.iter().copied().collect::<Vec<_>>());
         assert_eq!(first_values, Some(vec![9, 15]));
         assert_eq!(
-            history.history_for(&second).map(|values| values[0]),
+            history.history_for(second).map(|values| values[0]),
             Some(70)
         );
     }
 
     #[test]
     fn usage_history_respects_minimum_capacity() {
-        let key = TaskbarItemKey::Builtin(DisplayItem::Cpu);
+        let key = DisplayItem::Cpu;
         let mut history = UsageHistoryBuffer::default();
         for value in 0..20 {
-            history.push_sample(key.clone(), value, 1);
+            history.push_sample(key, value, 1);
         }
 
-        assert_eq!(history.history_for(&key).map(VecDeque::len), Some(2));
+        assert_eq!(history.history_for(key).map(VecDeque::len), Some(2));
     }
 }

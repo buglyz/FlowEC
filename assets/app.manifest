@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.0.0.0" processorArchitecture="amd64" name="TrafficMonitorRS" type="win32"/>
-  <description>TrafficMonitor-ECC</description>
+  <assemblyIdentity version="0.3.0.0" processorArchitecture="amd64" name="FlowEC" type="win32"/>
+  <description>FlowEC</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

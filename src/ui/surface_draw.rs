@@ -433,36 +433,6 @@ pub fn draw_toggle_switch(
     fill_circle(buf, w, h, cx, cy, kr, knob_col, 255);
 }
 
-/// Draw a clean floating-window vector icon for the sidebar navigation.
-#[allow(clippy::too_many_arguments)]
-pub fn draw_icon_window(buf: &mut [u8], w: i32, h: i32, cx: f32, cy: f32, size: f32, col: u32) {
-    let half = size * 0.46;
-    let t = (size * 0.11).max(1.25);
-    stroke_rounded_rect(
-        buf,
-        w,
-        h,
-        cx - half,
-        cy - half * 0.85,
-        cx + half,
-        cy + half * 0.85,
-        size * 0.18,
-        t,
-        col,
-        255,
-    );
-    draw_aa_line(
-        buf,
-        w,
-        h,
-        (cx - half + t, cy - half * 0.28),
-        (cx + half - t, cy - half * 0.28),
-        (t * 0.85).max(1.0),
-        col,
-        220,
-    );
-}
-
 /// Draw a clean taskbar-dock vector icon for the sidebar navigation.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_icon_taskbar(buf: &mut [u8], w: i32, h: i32, cx: f32, cy: f32, size: f32, col: u32) {

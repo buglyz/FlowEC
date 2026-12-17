@@ -1,6 +1,5 @@
 pub mod d2d_text;
 pub mod dialogs;
-pub mod floating_wnd;
 pub mod modern_menu;
 pub mod render;
 pub mod surface_draw;
@@ -22,10 +21,9 @@ mod app {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
-        MB_ICONINFORMATION, MB_OK, MSG, MessageBoxW, PostQuitMessage, RegisterClassW,
-        RegisterWindowMessageW, SetTimer, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
-        WM_COMMAND, WM_DESTROY, WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK, WM_RBUTTONUP, WM_SETTINGCHANGE,
-        WM_TIMER, WNDCLASSW,
+        MSG, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetTimer, TranslateMessage,
+        WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK,
+        WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW,
     };
     use windows::core::PCWSTR;
 
@@ -36,43 +34,28 @@ mod app {
     use crate::i18n::{init_language, load_text};
     use crate::monitor::SystemMonitor;
     use crate::monitor::format::{format_bytes, format_speed};
-    use crate::plugin::PluginManager;
     use crate::resource::{
-        ID_ALOW_OUT_OF_BORDER, ID_ALWAYS_ON_TOP, ID_APP_ABOUT, ID_APP_EXIT, ID_CHANGE_NOTIFY_ICON,
-        ID_CHANGE_SKIN, ID_CHECK_UPDATE, ID_DISPLAY_SETTINGS, ID_FREQUENTY_ASKED_QUESTIONS,
-        ID_HELP, ID_LOCK_WINDOW_POS, ID_MOUSE_PENETRATE, ID_NETWORK_INFO, ID_OPEN_TASK_MANAGER,
-        ID_OPTIONS, ID_OPTIONS2, ID_PLUGIN_MANAGE, ID_REFRESH_CONNECTION_LIST,
-        ID_SELECT_ALL_CONNECTION, ID_SELETE_CONNECTION, ID_SHOW_CPU_MEMORY, ID_SHOW_MAIN_WND,
-        ID_SHOW_TASK_BAR_WND, ID_TRAFFIC_HISTORY, ID_TRANSPARENCY_40, ID_TRANSPARENCY_60,
-        ID_TRANSPARENCY_80, ID_TRANSPARENCY_100, ID_UPDATE_LOG,
+        ID_APP_ABOUT, ID_APP_EXIT, ID_CHECK_UPDATE, ID_DISPLAY_SETTINGS, ID_NETWORK_INFO,
+        ID_OPEN_TASK_MANAGER, ID_OPTIONS, ID_REFRESH_CONNECTION_LIST, ID_SELECT_ALL_CONNECTION,
+        ID_SELETE_CONNECTION, ID_SHOW_TASK_BAR_WND, ID_TRAFFIC_HISTORY,
     };
-    use crate::skin::{SkinFile, load_skin_by_name};
     use crate::ui::dialogs::{
-        show_about_dialog, show_history_dialog, show_icon_select_dialog, show_network_info_dialog,
-        show_options_dialog, show_plugin_manager_dialog, show_set_item_order_dialog,
-        show_skin_dialog,
+        show_about_dialog, show_history_dialog, show_network_info_dialog, show_options_dialog,
+        show_set_item_order_dialog,
     };
-    use crate::ui::floating_wnd::{
-        FloatingWindow, WM_FLOATING_DBLCLK, WM_FLOATING_MOVED, WM_FLOATING_PLUGIN_CLICK,
-        WM_FLOATING_RCLICK,
-    };
-    use crate::ui::taskbar_wnd::{
-        TaskbarWindow, WM_TASKBAR_DBLCLK, WM_TASKBAR_PLUGIN_CLICK, WM_TASKBAR_RCLICK,
-    };
+    use crate::ui::taskbar_wnd::{TaskbarWindow, WM_TASKBAR_DBLCLK, WM_TASKBAR_RCLICK};
     use crate::ui::tray::{
         CMD_ADAPTER_BASE, CMD_ADAPTER_MAX, CMD_ECC_MANUAL_BASE, CMD_ECC_MANUAL_MAX,
         CMD_ECC_MODE_CURVE, CMD_ECC_MODE_TARGET, CMD_ECC_OPEN_PANEL, CMD_ECC_PRESET_BASE,
-        CMD_ECC_PRESET_MAX, CMD_ECC_RELEASE_OEM, CMD_PLUGIN_CMD_BASE, CMD_PLUGIN_CMD_MAX,
-        CMD_PLUGIN_CTX_DETAIL, CMD_PLUGIN_CTX_OPTIONS, ECC_MANUAL_STEPS, TrayIcon,
-        WM_TRAY_CALLBACK, show_main_context_menu, show_taskbar_context_menu,
+        CMD_ECC_PRESET_MAX, CMD_ECC_RELEASE_OEM, ECC_MANUAL_STEPS, TrayIcon, WM_TRAY_CALLBACK,
+        show_context_menu,
     };
     use crate::win32::{
-        current_module, get_window_dpi, is_foreground_fullscreen, is_system_light_theme,
-        load_app_icon, open_task_manager, open_url_or_file, to_wide, trim_working_set,
-        windows_theme_color,
+        current_module, is_system_light_theme, load_app_icon, open_task_manager, open_url_or_file,
+        to_wide, trim_working_set,
     };
 
-    const CONTROLLER_CLASS: &str = "TrafficMonitorRsController";
+    const CONTROLLER_CLASS: &str = "FlowECController";
     const REFRESH_TIMER_ID: usize = 1;
 
     #[derive(Default)]
@@ -90,17 +73,13 @@ mod app {
         config_path: PathBuf,
         history_path: PathBuf,
         cfg: AppConfig,
-        skin: SkinFile,
         monitor: SystemMonitor,
         ecc: EccManager,
-        plugins: PluginManager,
-        floating: Option<FloatingWindow>,
         taskbar: Option<TaskbarWindow>,
         tray: Option<TrayIcon>,
         started_at: Instant,
         last_light_theme: bool,
         taskbar_created_msg: u32,
-        last_context_plugin: Option<String>,
         last_ecc_preset_keys: Vec<String>,
         last_ecc_write_failed: bool,
         alerts: AlertState,
@@ -162,29 +141,12 @@ mod app {
             };
             cfg.taskbar.apply_preset(preset_idx);
         }
-        if cfg.floating.skin_auto_adapt {
-            cfg.floating.skin_name = if light {
-                cfg.floating.skin_name_light_mode.clone()
-            } else {
-                cfg.floating.skin_name_dark_mode.clone()
-            };
-        }
 
-        let skin = load_skin_by_name(&AppConfig::skins_dir(), &cfg.floating.skin_name);
         let config_path = AppConfig::config_path();
         let history_path = AppConfig::history_path();
         let monitor = SystemMonitor::new(&history_path, &cfg);
         let ecc = EccManager::start();
 
-        let plugin_cfg_dir = AppConfig::plugin_config_dir();
-        let mut plugins = PluginManager::new(&plugin_cfg_dir);
-        plugins.load_plugins(
-            &AppConfig::plugins_dir(),
-            &plugin_cfg_dir,
-            &cfg.general.disabled_plugins,
-        );
-
-        let floating = FloatingWindow::create(hwnd, &cfg, &skin);
         let taskbar = TaskbarWindow::create(hwnd, &cfg);
         let tray = Some(TrayIcon::new(hwnd, &cfg));
         if ecc.config_corrupted()
@@ -198,17 +160,13 @@ mod app {
             config_path,
             history_path,
             cfg,
-            skin,
             monitor,
             ecc,
-            plugins,
-            floating,
             taskbar,
             tray,
             started_at: Instant::now(),
             last_light_theme: light,
             taskbar_created_msg,
-            last_context_plugin: None,
             last_ecc_preset_keys: Vec::new(),
             last_ecc_write_failed: false,
             alerts: AlertState::default(),
@@ -273,46 +231,12 @@ mod app {
                 self.monitor.latest.temperatures.cpu_c = snap.temperatures.cpu_c;
             }
 
-            let main_hwnd = self
-                .floating
-                .as_ref()
-                .map(|w| w.hwnd().0)
-                .unwrap_or(std::ptr::null_mut());
-            let tb_hwnd = self
-                .taskbar
-                .as_ref()
-                .map(|w| w.hwnd().0)
-                .unwrap_or(std::ptr::null_mut());
-            let dpi = self
-                .floating
-                .as_ref()
-                .map(|w| get_window_dpi(w.hwnd()))
-                .unwrap_or(96);
-            self.plugins.tick_all(
-                &snap,
-                &self.cfg,
-                main_hwnd,
-                tb_hwnd,
-                dpi,
-                windows_theme_color(),
-            );
-
-            if let Some(fl) = self.floating.as_mut() {
-                if self.cfg.floating.hide_on_fullscreen {
-                    let fs = is_foreground_fullscreen(fl.hwnd());
-                    fl.set_fullscreen_hidden(fs, &self.cfg);
-                } else {
-                    fl.set_fullscreen_hidden(false, &self.cfg);
-                }
-                fl.render(&self.cfg, &snap, &self.skin, &self.plugins);
-            }
-
             if let Some(tb) = self.taskbar.as_mut() {
-                tb.render(&self.cfg, &snap, &self.plugins);
+                tb.render(&self.cfg, &snap);
             }
 
             if let Some(tray) = self.tray.as_ref() {
-                let unit = self.cfg.floating.public.speed_unit_base();
+                let unit = self.cfg.taskbar.public.speed_unit_base();
                 let fan_line = if snap.fan.oem_released {
                     "风扇: 原厂".to_owned()
                 } else if let Some(spd) = snap.fan.speed_percent {
@@ -329,7 +253,7 @@ mod app {
                     "风扇: --".to_owned()
                 };
                 let tip = format!(
-                    "TrafficMonitor-ECC\n↑ {}  ↓ {}\nCPU {:.0}%  内存 {:.0}%\n{fan_line}",
+                    "FlowEC\n↑ {}  ↓ {}\nCPU {:.0}%  内存 {:.0}%\n{fan_line}",
                     format_speed(snap.up_speed_bps, unit, false),
                     format_speed(snap.down_speed_bps, unit, false),
                     snap.system.cpu_percent,
@@ -362,20 +286,8 @@ mod app {
                 };
                 self.cfg.taskbar.apply_preset(idx);
             }
-            if self.cfg.floating.skin_auto_adapt {
-                let target = if light {
-                    self.cfg.floating.skin_name_light_mode.clone()
-                } else {
-                    self.cfg.floating.skin_name_dark_mode.clone()
-                };
-                self.skin = load_skin_by_name(&AppConfig::skins_dir(), &target);
-                self.skin.apply_defaults_to_floating(&mut self.cfg.floating);
-                if let Some(fl) = self.floating.as_mut() {
-                    fl.apply_style(&self.cfg, &self.skin);
-                }
-            }
             if let Some(tray) = self.tray.as_mut() {
-                tray.refresh_icon(&self.cfg);
+                tray.refresh_icon();
             }
         }
 
@@ -477,15 +389,12 @@ mod app {
             let _ = autostart::set_auto_start(self.cfg.general.auto_start);
             let _ = self.cfg.save_to(&self.config_path);
 
-            if let Some(fl) = self.floating.as_mut() {
-                fl.apply_style(&self.cfg, &self.skin);
-            }
             if let Some(tb) = self.taskbar.as_mut() {
                 tb.attach_to_taskbar(&self.cfg);
             }
             if let Some(tray) = self.tray.as_mut() {
-                tray.set_visible(self.cfg.general.show_notify_icon, "TrafficMonitor");
-                tray.refresh_icon(&self.cfg);
+                tray.set_visible(self.cfg.general.show_notify_icon, "FlowEC");
+                tray.refresh_icon();
             }
             // SAFETY: Refreshing timer interval on config update.
             unsafe {
@@ -507,26 +416,16 @@ mod app {
                 DoubleClickAction::HistoryTraffic => {
                     self.handle_command(u32::from(ID_TRAFFIC_HISTORY))
                 }
-                DoubleClickAction::ShowMoreInfo => {
-                    self.handle_command(u32::from(ID_SHOW_CPU_MEMORY))
-                }
                 DoubleClickAction::Options => self.handle_command(u32::from(ID_OPTIONS)),
                 DoubleClickAction::TaskManager => open_task_manager(),
                 DoubleClickAction::SpecificApp => open_url_or_file(exe),
-                DoubleClickAction::ChangeSkin => self.handle_command(u32::from(ID_CHANGE_SKIN)),
-                DoubleClickAction::FanControl => self.open_options_at_tab(3),
+                DoubleClickAction::FanControl => self.open_options_at_tab(0),
                 DoubleClickAction::None => {}
             }
         }
 
         fn open_options_at_tab(&mut self, init_tab: usize) {
             self.cfg.general.auto_start = autostart::is_auto_start_enabled();
-            let pitems: Vec<(String, String)> = self
-                .plugins
-                .items
-                .iter()
-                .map(|i| (i.item_id.clone(), i.item_name.clone()))
-                .collect();
             let adapter_names: Vec<String> = self
                 .monitor
                 .latest
@@ -538,8 +437,6 @@ mod app {
                 self.hwnd,
                 &mut self.cfg,
                 self.ecc.client(),
-                &self.skin,
-                &pitems,
                 &adapter_names,
                 init_tab,
             ) {
@@ -553,7 +450,7 @@ mod app {
         fn handle_command(&mut self, cmd: u32) {
             // Embedded ECC fan control commands
             if cmd == CMD_ECC_OPEN_PANEL {
-                self.open_options_at_tab(3);
+                self.open_options_at_tab(0);
                 return;
             }
             if cmd == CMD_ECC_MODE_CURVE {
@@ -605,58 +502,6 @@ mod app {
                 return;
             }
 
-            // Dynamic plugin commands
-            if (CMD_PLUGIN_CMD_BASE..=CMD_PLUGIN_CMD_MAX).contains(&cmd) {
-                let c_idx = (cmd - CMD_PLUGIN_CMD_BASE) as i32;
-                if let Some(pid) = self.last_context_plugin.clone() {
-                    self.plugins
-                        .invoke_command_by_item_id(&pid, c_idx, self.hwnd.0);
-                    self.tick_and_render();
-                }
-                return;
-            }
-
-            if cmd == CMD_PLUGIN_CTX_OPTIONS {
-                if let Some(pid) = self.last_context_plugin.clone()
-                    && self
-                        .plugins
-                        .show_options_by_item_id(&pid, self.hwnd.0)
-                        .unwrap_or(false)
-                {
-                    self.tick_and_render();
-                }
-                return;
-            }
-
-            if cmd == CMD_PLUGIN_CTX_DETAIL {
-                if let Some(pid) = self.last_context_plugin.clone()
-                    && let Some(idx) = self.plugins.plugin_index_by_item_id(&pid)
-                    && let Some(p) = self.plugins.plugins.get(idx)
-                {
-                    let info = format!(
-                        "名称: {}\n文件: {}\nAPI: v{}\n作者: {}\n版本: {}\n描述: {}",
-                        p.display_name(),
-                        p.file_name,
-                        p.api_version,
-                        p.metadata.author,
-                        p.metadata.version,
-                        p.metadata.description
-                    );
-                    let m = to_wide(&info);
-                    let t = to_wide(&load_text("IDS_PLUGIN_INFO"));
-                    // SAFETY: Showing plugin metadata message box.
-                    unsafe {
-                        let _ = MessageBoxW(
-                            self.hwnd,
-                            PCWSTR(m.as_ptr()),
-                            PCWSTR(t.as_ptr()),
-                            MB_OK | MB_ICONINFORMATION,
-                        );
-                    }
-                }
-                return;
-            }
-
             match cmd as u16 {
                 ID_SELETE_CONNECTION => {
                     self.cfg.general.adapter = AdapterSelection::Auto;
@@ -682,101 +527,25 @@ mod app {
                     );
                     trim_working_set();
                 }
-                ID_ALWAYS_ON_TOP => {
-                    self.cfg.floating.always_on_top = !self.cfg.floating.always_on_top;
-                    self.apply_config_and_save();
-                }
-                ID_MOUSE_PENETRATE => {
-                    self.cfg.floating.mouse_penetrate = !self.cfg.floating.mouse_penetrate;
-                    self.apply_config_and_save();
-                }
-                ID_LOCK_WINDOW_POS => {
-                    self.cfg.floating.lock_position = !self.cfg.floating.lock_position;
-                    self.apply_config_and_save();
-                }
-                ID_SHOW_CPU_MEMORY => {
-                    self.cfg.floating.show_more_info = !self.cfg.floating.show_more_info;
-                    self.apply_config_and_save();
-                }
                 ID_SHOW_TASK_BAR_WND => {
                     self.cfg.taskbar.enabled = !self.cfg.taskbar.enabled;
                     self.apply_config_and_save();
-                }
-                ID_SHOW_MAIN_WND => {
-                    self.cfg.floating.visible = !self.cfg.floating.visible;
-                    self.apply_config_and_save();
-                }
-                ID_ALOW_OUT_OF_BORDER => {
-                    self.cfg.floating.allow_out_of_border = !self.cfg.floating.allow_out_of_border;
-                    self.apply_config_and_save();
-                }
-                ID_TRANSPARENCY_100 => {
-                    self.cfg.floating.transparency_percent = 100;
-                    self.apply_config_and_save();
-                }
-                ID_TRANSPARENCY_80 => {
-                    self.cfg.floating.transparency_percent = 80;
-                    self.apply_config_and_save();
-                }
-                ID_TRANSPARENCY_60 => {
-                    self.cfg.floating.transparency_percent = 60;
-                    self.apply_config_and_save();
-                }
-                ID_TRANSPARENCY_40 => {
-                    self.cfg.floating.transparency_percent = 40;
-                    self.apply_config_and_save();
-                }
-                ID_CHANGE_SKIN => {
-                    if let Some(new_skin) = show_skin_dialog(self.hwnd, &mut self.cfg) {
-                        self.skin = new_skin;
-                        self.apply_config_and_save();
-                    }
-                    trim_working_set();
-                }
-                ID_CHANGE_NOTIFY_ICON => {
-                    if show_icon_select_dialog(self.hwnd, &mut self.cfg) {
-                        self.apply_config_and_save();
-                    }
-                    trim_working_set();
                 }
                 ID_TRAFFIC_HISTORY => {
                     show_history_dialog(self.hwnd, &self.monitor.history);
                     trim_working_set();
                 }
-                ID_PLUGIN_MANAGE => {
-                    show_plugin_manager_dialog(self.hwnd, &self.plugins);
-                    self.tick_and_render();
-                    trim_working_set();
-                }
                 ID_DISPLAY_SETTINGS => {
-                    let pitems: Vec<(String, String)> = self
-                        .plugins
-                        .items
-                        .iter()
-                        .map(|i| (i.item_id.clone(), i.item_name.clone()))
-                        .collect();
-                    if show_set_item_order_dialog(self.hwnd, &mut self.cfg, &pitems) {
+                    if show_set_item_order_dialog(self.hwnd, &mut self.cfg) {
                         self.apply_config_and_save();
                     }
                     trim_working_set();
                 }
-                ID_OPTIONS | ID_OPTIONS2 => {
-                    let init_tab = if cmd as u16 == ID_OPTIONS2 { 1 } else { 0 };
-                    self.open_options_at_tab(init_tab);
+                ID_OPTIONS => {
+                    self.open_options_at_tab(0);
                 }
                 ID_OPEN_TASK_MANAGER => open_task_manager(),
-                ID_HELP => open_url_or_file(
-                    "https://github.com/zhongyang219/TrafficMonitor/blob/master/Help.md",
-                ),
-                ID_FREQUENTY_ASKED_QUESTIONS => {
-                    open_url_or_file("https://github.com/zhongyang219/TrafficMonitor/wiki")
-                }
-                ID_UPDATE_LOG => open_url_or_file(
-                    "https://github.com/zhongyang219/TrafficMonitor/blob/master/UpdateLog/update_log.md",
-                ),
-                ID_CHECK_UPDATE => {
-                    open_url_or_file("https://github.com/buglyz/FlowEC/releases")
-                }
+                ID_CHECK_UPDATE => open_url_or_file("https://github.com/buglyz/FlowEC/releases"),
                 ID_APP_ABOUT => show_about_dialog(self.hwnd),
                 ID_APP_EXIT => {
                     // SAFETY: Terminating main message loop cleanly.
@@ -811,7 +580,7 @@ mod app {
                     && let Some(app) = g.as_mut()
                 {
                     if let Some(tray) = app.tray.as_mut() {
-                        tray.reinstall(&app.cfg, "TrafficMonitor");
+                        tray.reinstall(&app.cfg, "FlowEC");
                     }
                     if let Some(tb) = app.taskbar.as_mut() {
                         tb.attach_to_taskbar(&app.cfg);
@@ -852,18 +621,10 @@ mod app {
                         if let Ok(mut g) = cell.try_borrow_mut()
                             && let Some(app) = g.as_mut()
                         {
-                            app.last_context_plugin = None;
                             let fan = app.ecc.ui_snapshot();
                             app.last_ecc_preset_keys =
                                 fan.presets.iter().map(|(k, _)| k.clone()).collect();
-                            show_main_context_menu(
-                                hwnd,
-                                &app.cfg,
-                                &app.monitor.latest.adapters,
-                                &app.plugins,
-                                &fan,
-                                None,
-                            );
+                            show_context_menu(hwnd, &app.cfg, &app.monitor.latest.adapters, &fan);
                         }
                     });
                 } else if ev == WM_LBUTTONDBLCLK {
@@ -871,65 +632,21 @@ mod app {
                         if let Ok(mut g) = cell.try_borrow_mut()
                             && let Some(app) = g.as_mut()
                         {
-                            app.cfg.floating.visible = !app.cfg.floating.visible;
-                            app.apply_config_and_save();
+                            app.open_options_at_tab(0);
                         }
                     });
                 }
                 LRESULT(0)
             }
-            WM_FLOATING_RCLICK => {
-                let clicked = crate::ui::floating_wnd::take_last_clicked_plugin();
-                let _ = APP.try_with(|cell| {
-                    if let Ok(mut g) = cell.try_borrow_mut()
-                        && let Some(app) = g.as_mut()
-                    {
-                        app.last_context_plugin = clicked.clone();
-                        let fan = app.ecc.ui_snapshot();
-                        app.last_ecc_preset_keys =
-                            fan.presets.iter().map(|(k, _)| k.clone()).collect();
-                        show_main_context_menu(
-                            hwnd,
-                            &app.cfg,
-                            &app.monitor.latest.adapters,
-                            &app.plugins,
-                            &fan,
-                            clicked.as_deref(),
-                        );
-                    }
-                });
-                LRESULT(0)
-            }
             WM_TASKBAR_RCLICK => {
-                let clicked = crate::ui::taskbar_wnd::take_last_clicked_plugin();
                 let _ = APP.try_with(|cell| {
                     if let Ok(mut g) = cell.try_borrow_mut()
                         && let Some(app) = g.as_mut()
                     {
-                        app.last_context_plugin = clicked.clone();
                         let fan = app.ecc.ui_snapshot();
                         app.last_ecc_preset_keys =
                             fan.presets.iter().map(|(k, _)| k.clone()).collect();
-                        show_taskbar_context_menu(
-                            hwnd,
-                            &app.cfg,
-                            &app.monitor.latest.adapters,
-                            &app.plugins,
-                            &fan,
-                            clicked.as_deref(),
-                        );
-                    }
-                });
-                LRESULT(0)
-            }
-            WM_FLOATING_DBLCLK => {
-                let _ = APP.try_with(|cell| {
-                    if let Ok(mut g) = cell.try_borrow_mut()
-                        && let Some(app) = g.as_mut()
-                    {
-                        let act = app.cfg.floating.public.double_click_action;
-                        let exe = app.cfg.floating.public.double_click_exe.clone();
-                        app.execute_double_click(act, &exe);
+                        show_context_menu(hwnd, &app.cfg, &app.monitor.latest.adapters, &fan);
                     }
                 });
                 LRESULT(0)
@@ -945,46 +662,6 @@ mod app {
                     }
                 });
                 LRESULT(0)
-            }
-            WM_FLOATING_MOVED => {
-                let _ = APP.try_with(|cell| {
-                    if let Ok(mut g) = cell.try_borrow_mut()
-                        && let Some(app) = g.as_mut()
-                        && let Some(fl) = app.floating.as_ref()
-                        && let Some((x, y)) = fl.current_position()
-                    {
-                        app.cfg.floating.pos_x = x;
-                        app.cfg.floating.pos_y = y;
-                        let _ = app.cfg.save_to(&app.config_path);
-                    }
-                });
-                LRESULT(0)
-            }
-            WM_FLOATING_PLUGIN_CLICK | WM_TASKBAR_PLUGIN_CLICK => {
-                let ev = if msg == WM_FLOATING_PLUGIN_CLICK {
-                    crate::ui::floating_wnd::take_last_mouse_event()
-                } else {
-                    crate::ui::taskbar_wnd::take_last_mouse_event()
-                };
-                let mut handled = 0isize;
-                if let Some((pid, mtype, x, y)) = ev {
-                    let _ = APP.try_with(|cell| {
-                        if let Ok(g) = cell.try_borrow()
-                            && let Some(app) = g.as_ref()
-                            && let Some(entry) = app.plugins.find_item_by_id(&pid)
-                            && entry.on_mouse_event(
-                                mtype,
-                                x,
-                                y,
-                                lparam.0 as *mut std::ffi::c_void,
-                                wparam.0 as i32,
-                            )
-                        {
-                            handled = 1;
-                        }
-                    });
-                }
-                LRESULT(handled)
             }
             WM_COMMAND => {
                 let cmd = (wparam.0 & 0xFFFF) as u32;

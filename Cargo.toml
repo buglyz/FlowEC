@@ -1,6 +1,6 @@
 [package]
 name = "flowec"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "FlowEC — Pure Rust Windows taskbar system monitor & ACPI EC fan controller for Hasee QNLXS/NL5 (PawnIO)."
 license = "MIT"
@@ -13,8 +13,6 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
-image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png"] }
-roxmltree = "0.20"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -22,6 +20,9 @@ thiserror = "2"
 toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "std"] }
+
+[dev-dependencies]
+roxmltree = "0.20"
 
 [build-dependencies]
 embed-resource = "3"

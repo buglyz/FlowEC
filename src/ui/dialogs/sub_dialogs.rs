@@ -1,10 +1,9 @@
-//! Direct bindings for all secondary configuration RC dialogs:
+//! Direct bindings for secondary taskbar and network configuration RC dialogs:
 //! - `IDD_DISPLAY_TEXT_SETTINGS_DIALOG`
 //! - `IDD_SELECT_ORDER_DIALOG` (taskbar item visibility & ordering with owner-drawn checkboxes)
-//! - `IDD_MAIN_COLOR_DIALOG` / `IDD_TASKBAR_COLOR_DIALOG`
+//! - `IDD_TASKBAR_COLOR_DIALOG`
 //! - `IDD_WIN11_TASKBAR_SETTING_DLG`
-//! - `IDD_ATUO_ADAPT_SETTING_DIALOG` / `IDD_SKIN_AUTO_ADAPT_DLG`
-//! - `IDD_ICON_SELECT_DIALOG`
+//! - `IDD_ATUO_ADAPT_SETTING_DIALOG`
 //! - `IDD_SELECT_CONNECTIONS_DIALOG`
 
 #[cfg(windows)]
@@ -21,26 +20,24 @@ mod win {
         DRAWITEMSTRUCT, LVM_GETNEXTITEM, LVNI_SELECTED, NM_DBLCLK, NMHDR,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CBN_SELCHANGE, DialogBoxParamW, EndDialog, GetDlgItem, LB_ADDSTRING, LB_GETCURSEL,
-        LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK, STM_SETIMAGE, SendDlgItemMessageW, SendMessageW,
-        WM_COMMAND, WM_DRAWITEM, WM_INITDIALOG, WM_NOTIFY,
+        DialogBoxParamW, EndDialog, GetDlgItem, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT,
+        LB_SETCURSEL, LBN_DBLCLK, SendDlgItemMessageW, SendMessageW, WM_COMMAND, WM_DRAWITEM,
+        WM_INITDIALOG, WM_NOTIFY,
     };
     use windows::core::PCWSTR;
 
     use crate::config::{AppConfig, DisplayItem, TaskbarItemColor};
     use crate::i18n::load_text;
     use crate::resource::{
-        IDB_NOTIFY_ICON_PREVIEW, IDB_NOTIFY_ICON_PREVIEW_LIGHT, IDC_AUTO_ADAPT_CHECK,
-        IDC_AUTO_SAVE_TO_PRESET_CHECK, IDC_AVOID_OVERLAP_RIGHT_WIDGETS_CHECK, IDC_COMBO1,
-        IDC_DARK_MODE_DEFAULT_STYLE_COMBO, IDC_DARK_MODE_SKIN_COMBO, IDC_HORIZONTAL_OFFSET_STATIC,
-        IDC_ICON_PREVIEW, IDC_LIGHT_MODE_DEFAULT_STYLE_COMBO, IDC_LIGHT_MODE_SKIN_COMBO, IDC_LIST1,
-        IDC_MOVE_DOWN_BUTTON, IDC_MOVE_UP_BUTTON, IDC_PIXEL_STATIC, IDC_PIXEL_STATIC1,
-        IDC_PIXEL_STATIC2, IDC_RESTORE_DEFAULT_BUTTON, IDC_TASKBAR_WND_SNAP_CHECK,
-        IDC_VERTICAL_OFFSET_STATIC, IDC_WIDGET_WIDTH_STATIC, IDC_WIDTET_WIDTH_EDIT,
-        IDC_WINDOW_OFFSET_LEFT_EDIT, IDC_WINDOW_OFFSET_TOP_EDIT, IDCANCEL,
-        IDD_ATUO_ADAPT_SETTING_DIALOG, IDD_DISPLAY_TEXT_SETTINGS_DIALOG, IDD_ICON_SELECT_DIALOG,
-        IDD_MAIN_COLOR_DIALOG, IDD_SELECT_CONNECTIONS_DIALOG, IDD_SELECT_ORDER_DIALOG,
-        IDD_SKIN_AUTO_ADAPT_DLG, IDD_TASKBAR_COLOR_DIALOG, IDD_WIN11_TASKBAR_SETTING_DLG, IDOK,
+        IDC_AUTO_SAVE_TO_PRESET_CHECK, IDC_AVOID_OVERLAP_RIGHT_WIDGETS_CHECK,
+        IDC_DARK_MODE_DEFAULT_STYLE_COMBO, IDC_HORIZONTAL_OFFSET_STATIC,
+        IDC_LIGHT_MODE_DEFAULT_STYLE_COMBO, IDC_LIST1, IDC_MOVE_DOWN_BUTTON, IDC_MOVE_UP_BUTTON,
+        IDC_PIXEL_STATIC, IDC_PIXEL_STATIC1, IDC_PIXEL_STATIC2, IDC_RESTORE_DEFAULT_BUTTON,
+        IDC_TASKBAR_WND_SNAP_CHECK, IDC_VERTICAL_OFFSET_STATIC, IDC_WIDGET_WIDTH_STATIC,
+        IDC_WIDTET_WIDTH_EDIT, IDC_WINDOW_OFFSET_LEFT_EDIT, IDC_WINDOW_OFFSET_TOP_EDIT, IDCANCEL,
+        IDD_ATUO_ADAPT_SETTING_DIALOG, IDD_DISPLAY_TEXT_SETTINGS_DIALOG,
+        IDD_SELECT_CONNECTIONS_DIALOG, IDD_SELECT_ORDER_DIALOG, IDD_TASKBAR_COLOR_DIALOG,
+        IDD_WIN11_TASKBAR_SETTING_DLG, IDOK,
     };
     use crate::ui::dialogs::helpers::{
         COL_L2, COL_L3, COL_L4, combo_get_sel, combo_reset_and_fill, get_check, get_dlg_i32,
@@ -48,9 +45,8 @@ mod win {
         set_check, set_dlg_text,
     };
     use crate::ui::dialogs::modern_chrome::handle_warm_ctlcolor;
-    use crate::win32::{
-        current_module, is_system_light_theme, load_bitmap_resource, pick_color_dialog, to_wide,
-    };
+    use crate::ui::theme::{ACCENT_SOFT_TEXT, BG_ACTIVE_PILL, BG_SURFACE, TEXT_PRIMARY};
+    use crate::win32::{current_module, pick_color_dialog, to_wide};
 
     // --- 1. IDD_WIN11_TASKBAR_SETTING_DLG ---
     thread_local! {
@@ -256,226 +252,28 @@ mod win {
         }
     }
 
-    // --- 3. IDD_SKIN_AUTO_ADAPT_DLG ---
-    thread_local! {
-        static SKIN_ADAPT_STATE: RefCell<(Vec<String>, String, String)> =
-            const { RefCell::new((Vec::new(), String::new(), String::new())) };
-    }
-
-    pub fn show_skin_auto_adapt_dialog(
-        owner: HWND,
-        skins: &[String],
-        dark_skin: &mut String,
-        light_skin: &mut String,
-    ) -> bool {
-        SKIN_ADAPT_STATE.with(|s| {
-            *s.borrow_mut() = (skins.to_vec(), dark_skin.clone(), light_skin.clone());
-        });
-        let ret = unsafe {
-            DialogBoxParamW(
-                current_module(),
-                PCWSTR(usize::from(IDD_SKIN_AUTO_ADAPT_DLG) as *const u16),
-                owner,
-                Some(skin_adapt_dlg_proc),
-                LPARAM(0),
-            )
-        };
-        if ret == IDOK as isize {
-            SKIN_ADAPT_STATE.with(|s| {
-                let g = s.borrow();
-                *dark_skin = g.1.clone();
-                *light_skin = g.2.clone();
-            });
-            true
-        } else {
-            false
-        }
-    }
-
-    unsafe extern "system" fn skin_adapt_dlg_proc(
-        hwnd: HWND,
-        msg: u32,
-        wparam: WPARAM,
-        _lparam: LPARAM,
-    ) -> isize {
-        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
-            return res;
-        }
-        match msg {
-            WM_INITDIALOG => {
-                init_rc_dialog(hwnd);
-                SKIN_ADAPT_STATE.with(|s| {
-                    let g = s.borrow();
-                    let refs: Vec<&str> = g.0.iter().map(String::as_str).collect();
-                    let d_idx = g.0.iter().position(|x| x == &g.1).unwrap_or(0);
-                    let l_idx = g.0.iter().position(|x| x == &g.2).unwrap_or(0);
-                    combo_reset_and_fill(hwnd, IDC_DARK_MODE_SKIN_COMBO, &refs, d_idx);
-                    combo_reset_and_fill(hwnd, IDC_LIGHT_MODE_SKIN_COMBO, &refs, l_idx);
-                });
-                1
-            }
-            WM_COMMAND => {
-                let id = (wparam.0 & 0xFFFF) as u16;
-                if id == IDOK {
-                    let di = combo_get_sel(hwnd, IDC_DARK_MODE_SKIN_COMBO);
-                    let li = combo_get_sel(hwnd, IDC_LIGHT_MODE_SKIN_COMBO);
-                    SKIN_ADAPT_STATE.with(|s| {
-                        let mut g = s.borrow_mut();
-                        if let Some(d) = g.0.get(di).cloned() {
-                            g.1 = d;
-                        }
-                        if let Some(l) = g.0.get(li).cloned() {
-                            g.2 = l;
-                        }
-                    });
-                    let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
-                    return 1;
-                } else if id == IDCANCEL {
-                    let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
-                    return 1;
-                }
-                0
-            }
-            _ => 0,
-        }
-    }
-
-    // --- 4. IDD_ICON_SELECT_DIALOG ---
-    thread_local! {
-        static ICON_SEL_STATE: RefCell<(u8, bool)> = const { RefCell::new((0, true)) };
-    }
-
-    pub fn show_icon_select_dialog(owner: HWND, cfg: &mut AppConfig) -> bool {
-        ICON_SEL_STATE.with(|s| {
-            *s.borrow_mut() = (
-                cfg.general.notify_icon_selected,
-                cfg.general.notify_icon_auto_adapt,
-            );
-        });
-        let ret = unsafe {
-            DialogBoxParamW(
-                current_module(),
-                PCWSTR(usize::from(IDD_ICON_SELECT_DIALOG) as *const u16),
-                owner,
-                Some(icon_select_dlg_proc),
-                LPARAM(0),
-            )
-        };
-        if ret == IDOK as isize {
-            let (sel, adapt) = ICON_SEL_STATE.with(|s| *s.borrow());
-            cfg.general.notify_icon_selected = sel;
-            cfg.general.notify_icon_auto_adapt = adapt;
-            true
-        } else {
-            false
-        }
-    }
-
-    unsafe extern "system" fn icon_select_dlg_proc(
-        hwnd: HWND,
-        msg: u32,
-        wparam: WPARAM,
-        _lparam: LPARAM,
-    ) -> isize {
-        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
-            return res;
-        }
-        match msg {
-            WM_INITDIALOG => {
-                init_rc_dialog(hwnd);
-                let def = load_text("IDS_DEFAULT_ICON");
-                let icon_lbl = load_text("IDS_ICON");
-                let i1 = format!("{icon_lbl} 1");
-                let i2 = format!("{icon_lbl} 2");
-                let i3 = format!("{icon_lbl} 3");
-                let i4 = format!("{icon_lbl} 4");
-                let items = [
-                    def.as_str(),
-                    i1.as_str(),
-                    i2.as_str(),
-                    i3.as_str(),
-                    i4.as_str(),
-                ];
-                let (sel, adapt) = ICON_SEL_STATE.with(|s| *s.borrow());
-                combo_reset_and_fill(hwnd, IDC_COMBO1, &items, usize::from(sel).min(4));
-                set_check(hwnd, IDC_AUTO_ADAPT_CHECK, adapt);
-                let bmp_id = if is_system_light_theme() {
-                    IDB_NOTIFY_ICON_PREVIEW_LIGHT
-                } else {
-                    IDB_NOTIFY_ICON_PREVIEW
-                };
-                if let Some(hbmp) = load_bitmap_resource(bmp_id) {
-                    // SAFETY: Setting official preview bitmap on `IDC_ICON_PREVIEW`.
-                    unsafe {
-                        let _ = SendDlgItemMessageW(
-                            hwnd,
-                            i32::from(IDC_ICON_PREVIEW),
-                            STM_SETIMAGE,
-                            WPARAM(0), // IMAGE_BITMAP = 0
-                            LPARAM(hbmp.0 as isize),
-                        );
-                    }
-                }
-                1
-            }
-            WM_COMMAND => {
-                let id = (wparam.0 & 0xFFFF) as u16;
-                let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
-                if id == IDC_COMBO1 && code == CBN_SELCHANGE {
-                    return 1;
-                }
-                if id == IDOK {
-                    let sel = combo_get_sel(hwnd, IDC_COMBO1).min(4) as u8;
-                    let adapt = get_check(hwnd, IDC_AUTO_ADAPT_CHECK);
-                    ICON_SEL_STATE.with(|s| *s.borrow_mut() = (sel, adapt));
-                    let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
-                    return 1;
-                } else if id == IDCANCEL {
-                    let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
-                    return 1;
-                }
-                0
-            }
-            _ => 0,
-        }
-    }
-
-    // --- 5. IDD_SELECT_ORDER_DIALOG (Taskbar Display Settings + Item Ordering) ---
+    // --- 3. IDD_SELECT_ORDER_DIALOG (Taskbar Display Settings + Item Ordering) ---
     #[derive(Clone)]
     struct OrderEntry {
         label: String,
         checked: bool,
-        builtin_idx: Option<usize>,
-        plugin_id: Option<String>,
+        builtin_idx: usize,
     }
 
     thread_local! {
         static ORDER_STATE: RefCell<Vec<OrderEntry>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub fn show_set_item_order_dialog(
-        owner: HWND,
-        cfg: &mut AppConfig,
-        plugin_items: &[(String, String)],
-    ) -> bool {
+    pub fn show_set_item_order_dialog(owner: HWND, cfg: &mut AppConfig) -> bool {
         let mut entries = Vec::new();
         for &idx in &cfg.taskbar.item_order {
             if let Some(di) = DisplayItem::from_index(idx) {
                 entries.push(OrderEntry {
                     label: di.display_name(),
                     checked: cfg.taskbar.display_items.contains(&di),
-                    builtin_idx: Some(idx),
-                    plugin_id: None,
+                    builtin_idx: idx,
                 });
             }
-        }
-        for (pid, name) in plugin_items {
-            entries.push(OrderEntry {
-                label: format!("[插件] {name}"),
-                checked: cfg.taskbar.plugin_display_items.contains(pid),
-                builtin_idx: None,
-                plugin_id: Some(pid.clone()),
-            });
         }
 
         ORDER_STATE.with(|s| *s.borrow_mut() = entries);
@@ -493,27 +291,19 @@ mod win {
                 let list = s.borrow();
                 let mut new_order = Vec::new();
                 let mut new_builtins = BTreeSet::new();
-                let mut new_plugins = BTreeSet::new();
                 for e in list.iter() {
-                    if let Some(idx) = e.builtin_idx {
-                        new_order.push(idx);
-                        if e.checked
-                            && let Some(di) = DisplayItem::from_index(idx)
-                        {
-                            new_builtins.insert(di);
-                        }
-                    } else if let Some(pid) = &e.plugin_id
-                        && e.checked
+                    new_order.push(e.builtin_idx);
+                    if e.checked
+                        && let Some(di) = DisplayItem::from_index(e.builtin_idx)
                     {
-                        new_plugins.insert(pid.clone());
+                        new_builtins.insert(di);
                     }
                 }
-                if new_builtins.is_empty() && new_plugins.is_empty() {
+                if new_builtins.is_empty() {
                     new_builtins.insert(DisplayItem::Upload);
                 }
                 cfg.taskbar.item_order = new_order;
                 cfg.taskbar.display_items = new_builtins;
-                cfg.taskbar.plugin_display_items = new_plugins;
                 cfg.taskbar.normalize_item_order();
             });
             true
@@ -629,11 +419,9 @@ mod win {
                     IDC_RESTORE_DEFAULT_BUTTON => {
                         ORDER_STATE.with(|s| {
                             let mut list = s.borrow_mut();
-                            list.sort_by_key(|e| e.builtin_idx.unwrap_or(1000));
+                            list.sort_by_key(|e| e.builtin_idx);
                             for e in list.iter_mut() {
-                                if let Some(idx) = e.builtin_idx {
-                                    e.checked = idx <= 3;
-                                }
+                                e.checked = e.builtin_idx <= 3 || e.builtin_idx == 13;
                             }
                         });
                         refill_order_listbox(hwnd, 0);
@@ -773,105 +561,10 @@ mod win {
         }
     }
 
-    // --- 7. IDD_MAIN_COLOR_DIALOG & IDD_TASKBAR_COLOR_DIALOG ---
+    // --- 5. IDD_TASKBAR_COLOR_DIALOG ---
     thread_local! {
-        static MAIN_COLORS_STATE: RefCell<BTreeMap<DisplayItem, u32>> = const { RefCell::new(BTreeMap::new()) };
-        static TB_COLORS_STATE: RefCell<BTreeMap<DisplayItem, TaskbarItemColor>> = const { RefCell::new(BTreeMap::new()) };
-    }
-
-    pub fn show_main_color_dialog(owner: HWND, colors: &mut BTreeMap<DisplayItem, u32>) -> bool {
-        MAIN_COLORS_STATE.with(|s| *s.borrow_mut() = colors.clone());
-        let ret = unsafe {
-            DialogBoxParamW(
-                current_module(),
-                PCWSTR(usize::from(IDD_MAIN_COLOR_DIALOG) as *const u16),
-                owner,
-                Some(main_color_dlg_proc),
-                LPARAM(0),
-            )
-        };
-        if ret == IDOK as isize {
-            MAIN_COLORS_STATE.with(|s| *colors = s.borrow().clone());
-            true
-        } else {
-            false
-        }
-    }
-
-    unsafe extern "system" fn main_color_dlg_proc(
-        hwnd: HWND,
-        msg: u32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-    ) -> isize {
-        if let Some(res) = handle_warm_ctlcolor(hwnd, msg, wparam) {
-            return res;
-        }
-        match msg {
-            WM_INITDIALOG => {
-                init_rc_dialog(hwnd);
-                if let Ok(lv) = unsafe { GetDlgItem(hwnd, i32::from(IDC_LIST1)) } {
-                    lv_init_columns(lv, &[(&load_text("IDS_ITEM"), 130), ("RGB", 110)]);
-                    refresh_main_color_list(lv);
-                }
-                1
-            }
-            WM_NOTIFY => {
-                let nm = unsafe { &*(lparam.0 as *const NMHDR) };
-                if nm.idFrom == usize::from(IDC_LIST1) && nm.code == NM_DBLCLK {
-                    let sel = unsafe {
-                        SendMessageW(
-                            nm.hwndFrom,
-                            LVM_GETNEXTITEM,
-                            WPARAM(usize::MAX),
-                            LPARAM(LVNI_SELECTED as isize),
-                        )
-                    }
-                    .0;
-                    if let Some(di) = DisplayItem::from_index(sel.max(0) as usize) {
-                        let cur = MAIN_COLORS_STATE
-                            .with(|s| s.borrow().get(&di).copied().unwrap_or(0x00FF_FFFF));
-                        if let Some(picked) = pick_color_dialog(hwnd, cur) {
-                            MAIN_COLORS_STATE.with(|s| {
-                                s.borrow_mut().insert(di, picked);
-                            });
-                            refresh_main_color_list(nm.hwndFrom);
-                        }
-                    }
-                    return 1;
-                }
-                0
-            }
-            WM_COMMAND => {
-                let id = (wparam.0 & 0xFFFF) as u16;
-                if id == IDOK {
-                    let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
-                    return 1;
-                } else if id == IDCANCEL {
-                    let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
-                    return 1;
-                }
-                0
-            }
-            _ => 0,
-        }
-    }
-
-    fn refresh_main_color_list(lv: HWND) {
-        lv_clear(lv);
-        MAIN_COLORS_STATE.with(|s| {
-            let map = s.borrow();
-            for (idx, &di) in DisplayItem::ALL.iter().enumerate() {
-                let c = map.get(&di).copied().unwrap_or(0x00FF_FFFF);
-                let hex = format!(
-                    "#{:02X}{:02X}{:02X}",
-                    c & 0xFF,
-                    (c >> 8) & 0xFF,
-                    (c >> 16) & 0xFF
-                );
-                lv_add_row(lv, idx as i32, &[&di.display_name(), &hex]);
-            }
-        });
+        static TB_COLORS_STATE: RefCell<BTreeMap<DisplayItem, TaskbarItemColor>> =
+            const { RefCell::new(BTreeMap::new()) };
     }
 
     pub fn show_taskbar_color_dialog(
@@ -997,18 +690,17 @@ mod win {
         });
     }
 
-    // --- 8. IDD_DISPLAY_TEXT_SETTINGS_DIALOG ---
+    // --- 6. IDD_DISPLAY_TEXT_SETTINGS_DIALOG ---
     thread_local! {
-        static DISP_TEXT_STATE: RefCell<(bool, BTreeMap<String, String>)> =
-            const { RefCell::new((false, BTreeMap::new())) };
+        static DISP_TEXT_STATE: RefCell<BTreeMap<String, String>> =
+            const { RefCell::new(BTreeMap::new()) };
     }
 
     pub fn show_display_text_dialog(
         owner: HWND,
-        is_main_window: bool,
         disp_str: &mut BTreeMap<String, String>,
     ) -> bool {
-        DISP_TEXT_STATE.with(|s| *s.borrow_mut() = (is_main_window, disp_str.clone()));
+        DISP_TEXT_STATE.with(|s| *s.borrow_mut() = disp_str.clone());
         let ret = unsafe {
             DialogBoxParamW(
                 current_module(),
@@ -1019,7 +711,7 @@ mod win {
             )
         };
         if ret == IDOK as isize {
-            DISP_TEXT_STATE.with(|s| *disp_str = s.borrow().1.clone());
+            DISP_TEXT_STATE.with(|s| *disp_str = s.borrow().clone());
             true
         } else {
             false
@@ -1048,7 +740,7 @@ mod win {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 match id {
                     IDC_RESTORE_DEFAULT_BUTTON => {
-                        DISP_TEXT_STATE.with(|s| s.borrow_mut().1.clear());
+                        DISP_TEXT_STATE.with(|s| s.borrow_mut().clear());
                         if let Ok(lv) = unsafe { GetDlgItem(hwnd, i32::from(IDC_LIST1)) } {
                             refresh_disp_text_list(lv);
                         }
@@ -1072,12 +764,12 @@ mod win {
     fn refresh_disp_text_list(lv: HWND) {
         lv_clear(lv);
         DISP_TEXT_STATE.with(|s| {
-            let (is_main, map) = &*s.borrow();
+            let map = s.borrow();
             for (idx, &di) in DisplayItem::ALL.iter().enumerate() {
                 let text = map
                     .get(di.ini_key_name())
                     .cloned()
-                    .unwrap_or_else(|| di.default_disp_string(*is_main));
+                    .unwrap_or_else(|| di.default_disp_string());
                 lv_add_row(lv, idx as i32, &[&di.display_name(), &text]);
             }
         });
@@ -1086,8 +778,12 @@ mod win {
     /// Owner-draw helper for MFC `CCheckListBox` (`LBS_OWNERDRAWFIXED`) controls in RC templates.
     fn draw_checklist_row(dis: &DRAWITEMSTRUCT, label: &str, checked: bool) {
         let selected = (dis.itemState.0 & 1) != 0; // ODS_SELECTED
-        let bg = if selected { 0x00D7_7800 } else { 0x00FF_FFFF };
-        let fg = if selected { 0x00FF_FFFF } else { 0x0000_0000 };
+        let bg = if selected { BG_ACTIVE_PILL } else { BG_SURFACE };
+        let fg = if selected {
+            ACCENT_SOFT_TEXT
+        } else {
+            TEXT_PRIMARY
+        };
         // SAFETY: Standard Win32 owner-draw painting inside `WM_DRAWITEM`.
         unsafe {
             let brush = CreateSolidBrush(COLORREF(bg));
@@ -1135,7 +831,6 @@ mod win {
 
 #[cfg(windows)]
 pub use win::{
-    show_auto_adapt_settings_dialog, show_display_text_dialog, show_icon_select_dialog,
-    show_main_color_dialog, show_select_connections_dialog, show_set_item_order_dialog,
-    show_skin_auto_adapt_dialog, show_taskbar_color_dialog, show_win11_taskbar_dialog,
+    show_auto_adapt_settings_dialog, show_display_text_dialog, show_select_connections_dialog,
+    show_set_item_order_dialog, show_taskbar_color_dialog, show_win11_taskbar_dialog,
 };

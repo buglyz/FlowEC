@@ -37,7 +37,6 @@ jobs:
           $bundle = "dist/FlowEC-$tag-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $bundle | Out-Null
           Copy-Item "target/x86_64-pc-windows-msvc/release/FlowEC.exe" "$bundle/"
-          Copy-Item -Recurse "assets/skins" "$bundle/skins"
           Copy-Item -Recurse "assets/language" "$bundle/language"
           Copy-Item -Recurse "assets/pawnio" "$bundle/pawnio"
           Copy-Item "README.md" "$bundle/"

@@ -10,7 +10,6 @@ pub mod modern_chrome;
 #[cfg(windows)]
 pub mod modern_controls;
 pub mod options;
-pub mod skin_plugin;
 pub mod sub_dialogs;
 pub mod taskbar_settings;
 
@@ -576,6 +575,4 @@ pub use info_history::{show_about_dialog, show_history_dialog, show_network_info
 #[cfg(windows)]
 pub use options::show_options_dialog;
 #[cfg(windows)]
-pub use skin_plugin::{show_plugin_manager_dialog, show_skin_dialog};
-#[cfg(windows)]
-pub use sub_dialogs::{show_icon_select_dialog, show_set_item_order_dialog};
+pub use sub_dialogs::show_set_item_order_dialog;

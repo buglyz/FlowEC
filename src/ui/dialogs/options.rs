@@ -1,81 +1,63 @@
-//! Direct binding for upstream `IDD_OPTIONS_DIALOG`, `IDD_MAIN_WND_SETTINGS_DIALOG`,
-//! and `IDD_GENERAL_SETTINGS_DIALOG` (`OptionsDlg.cpp`, `MainWndSettingsDlg.cpp`, `GeneralSettingsDlg.cpp`).
+//! FlowEC 3-tab modern Options window (`IDD_OPTIONS_DIALOG`):
+//! 0 = Fan Control (`IDD_FAN_SETTINGS_DIALOG`, zero-scroll dashboard, default)
+//! 1 = Taskbar Settings (`IDD_TASKBAR_SETTINGS_DIALOG`)
+//! 2 = General Settings (`IDD_GENERAL_SETTINGS_DIALOG`)
 
 #[cfg(windows)]
 mod win {
     use std::cell::RefCell;
 
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{DeleteObject, HBRUSH, InvalidateRect};
+    use windows::Win32::Graphics::Gdi::InvalidateRect;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateDialogParamW, DialogBoxParamW, EndDialog, GWL_STYLE, GetClientRect, GetDlgItem,
         GetWindowLongW, GetWindowRect, MINMAXINFO, MoveWindow, SW_HIDE, SW_SHOW, SWP_NOMOVE,
         SWP_NOZORDER, SetWindowLongW, SetWindowPos, ShowWindow, WM_COMMAND, WM_CTLCOLORBTN,
-        WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY,
-        WM_ERASEBKGND, WM_GETMINMAXINFO, WM_INITDIALOG, WM_MOUSEWHEEL, WM_PAINT, WM_SHOWWINDOW,
-        WM_SIZE, WM_VSCROLL, WS_VSCROLL,
+        WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_ERASEBKGND,
+        WM_GETMINMAXINFO, WM_INITDIALOG, WM_MOUSEWHEEL, WM_PAINT, WM_SHOWWINDOW, WM_SIZE,
+        WM_VSCROLL, WS_VSCROLL,
     };
     use windows::core::PCWSTR;
 
-    use crate::config::{
-        AppConfig, DoubleClickAction, HI_CPU, HI_GPU, HI_HDD, HI_MBD, MemoryDisplayMode,
-        SpeedUnitSelect,
-    };
+    use crate::config::{AppConfig, HI_CPU, HI_GPU, HI_HDD, HI_MBD, autostart};
     use crate::ecc::EccClient;
     use crate::i18n::{available_languages, load_text, translate_dialog};
     use crate::resource::{
-        IDC_ALOW_OUT_OF_BORDER_CHECK, IDC_ALWAYS_ON_TOP_CHECK, IDC_APPLY_BUTTON,
-        IDC_AUTO_RUN_CHECK, IDC_AUTO_RUN_METHOD_REGESTRY_RADIO,
-        IDC_AUTO_RUN_METHOD_TASK_SCHEDULE_RADIO, IDC_BROWSE_BUTTON, IDC_CHECK_NOW_BUTTON,
-        IDC_CHECK_UPDATE_CHECK, IDC_CPU_CHECK, IDC_CPU_TEMP_STATIC, IDC_CPU_TEMP_TIP_CHECK,
-        IDC_CPU_TEMP_TIP_EDIT, IDC_DISPLAY_TEXT_SETTING_BUTTON, IDC_DOUBLE_CLICK_ACTION_STATIC,
-        IDC_DOUBLE_CLICK_COMBO, IDC_EXE_PATH_EDIT, IDC_EXE_PATH_STATIC, IDC_FONT_NAME_EDIT,
-        IDC_FONT_SIZE_EDIT, IDC_FONT_SIZE_STATIC, IDC_FONT_STATIC, IDC_FULLSCREEN_HIDE_CHECK,
+        IDC_APPLY_BUTTON, IDC_AUTO_RUN_CHECK, IDC_AUTO_RUN_METHOD_REGESTRY_RADIO,
+        IDC_AUTO_RUN_METHOD_TASK_SCHEDULE_RADIO, IDC_CHECK_NOW_BUTTON, IDC_CHECK_UPDATE_CHECK,
+        IDC_CPU_CHECK, IDC_CPU_TEMP_STATIC, IDC_CPU_TEMP_TIP_CHECK, IDC_CPU_TEMP_TIP_EDIT,
         IDC_GITEE_RADIO, IDC_GITHUB_RADIO, IDC_GPU_CHECK, IDC_GPU_TEMP_STATIC,
         IDC_GPU_TEMP_TIP_CHECK, IDC_GPU_TEMP_TIP_EDIT, IDC_HDD_CHECK, IDC_HDD_STATIC,
-        IDC_HDD_TEMP_TIP_CHECK, IDC_HDD_TIP_EDIT, IDC_HIDE_PERCENTAGE_CHECK, IDC_HIDE_UNIT_CHECK,
-        IDC_LANGUAGE_COMBO, IDC_LANGUAGE_STATIC, IDC_LOCK_WINDOW_POS_CHECK, IDC_MBD_CHECK,
-        IDC_MBD_TEMP_STATIC, IDC_MBD_TEMP_TIP_CHECK, IDC_MBD_TEMP_TIP_EDIT,
-        IDC_MEMORY_DISPLAY_COMBO, IDC_MEMORY_DISPLAY_MODE_STATIC, IDC_MEMORY_USAGE_BACK_STATIC,
-        IDC_MEMORY_USAGE_TIP_CHECK, IDC_MEMORY_USAGE_TIP_EDIT, IDC_MILLISECONDS_STATIC,
-        IDC_MONITOR_INTERVAL_STATIC, IDC_MONITOR_SPAN_EDIT, IDC_MOUSE_PENETRATE_CHECK,
+        IDC_HDD_TEMP_TIP_CHECK, IDC_HDD_TIP_EDIT, IDC_LANGUAGE_COMBO, IDC_LANGUAGE_STATIC,
+        IDC_MBD_CHECK, IDC_MBD_TEMP_STATIC, IDC_MBD_TEMP_TIP_CHECK, IDC_MBD_TEMP_TIP_EDIT,
+        IDC_MEMORY_USAGE_BACK_STATIC, IDC_MEMORY_USAGE_TIP_CHECK, IDC_MEMORY_USAGE_TIP_EDIT,
+        IDC_MILLISECONDS_STATIC, IDC_MONITOR_INTERVAL_STATIC, IDC_MONITOR_SPAN_EDIT,
         IDC_OPEN_CONFIG_PATH_BUTTON, IDC_PLUGIN_MANAGE_BUTTON, IDC_RESET_AUTO_RUN_BUTTON,
-        IDC_RESOTRE_SKIN_DEFAULT_BUTTON, IDC_RESTORE_DEFAULT_TIME_SPAN_BUTTON,
-        IDC_SAVE_TO_APPDATA_RADIO, IDC_SAVE_TO_PROGRAM_DIR_RADIO, IDC_SELECT_CONNECTIONS_BUTTON,
-        IDC_SELECT_CPU_COMBO, IDC_SELECT_CPU_STATIC, IDC_SELECT_HARD_DISK_COMBO,
-        IDC_SELECT_HDD_STATIC, IDC_SEPARATE_VALUE_UNIT_CHECK, IDC_SET_FONT_BUTTON,
-        IDC_SHOW_ALL_CONNECTION_CHECK, IDC_SHOW_NOTIFY_ICON_CHECK, IDC_SHOW_TOOL_TIP_CHK,
-        IDC_SPECIFY_EACH_ITEM_COLOR_CHECK, IDC_SPEED_SHORT_MODE_CHECK2, IDC_SWITCH_UP_DOWN_CHECK,
-        IDC_TAB1, IDC_TEXT_COLOR_STATIC, IDC_TODAY_TRAFFIC_BACK_STATIC,
-        IDC_TODAY_TRAFFIC_TIP_CHECK, IDC_TODAY_TRAFFIC_TIP_COMBO, IDC_TODAY_TRAFFIC_TIP_EDIT,
-        IDC_TXT_COLOR_LABEL_STATIC, IDC_UNIT_BIT_RADIO, IDC_UNIT_BYTE_RADIO, IDC_UNIT_COMBO,
-        IDC_UPDATE_SORUCE_STATIC, IDC_USE_CPU_TIME_RADIO, IDC_USE_PDH_RADIO, IDCANCEL,
-        IDD_FAN_SETTINGS_DIALOG, IDD_GENERAL_SETTINGS_DIALOG, IDD_MAIN_WND_SETTINGS_DIALOG,
+        IDC_RESTORE_DEFAULT_TIME_SPAN_BUTTON, IDC_SAVE_TO_APPDATA_RADIO,
+        IDC_SAVE_TO_PROGRAM_DIR_RADIO, IDC_SELECT_CONNECTIONS_BUTTON, IDC_SELECT_CPU_COMBO,
+        IDC_SELECT_CPU_STATIC, IDC_SELECT_HARD_DISK_COMBO, IDC_SELECT_HDD_STATIC,
+        IDC_SHOW_ALL_CONNECTION_CHECK, IDC_SHOW_NOTIFY_ICON_CHECK, IDC_TAB1,
+        IDC_TODAY_TRAFFIC_BACK_STATIC, IDC_TODAY_TRAFFIC_TIP_CHECK, IDC_TODAY_TRAFFIC_TIP_COMBO,
+        IDC_TODAY_TRAFFIC_TIP_EDIT, IDC_UPDATE_SORUCE_STATIC, IDC_USE_CPU_TIME_RADIO,
+        IDC_USE_PDH_RADIO, IDCANCEL, IDD_FAN_SETTINGS_DIALOG, IDD_GENERAL_SETTINGS_DIALOG,
         IDD_OPTIONS_DIALOG, IDD_TASKBAR_SETTINGS_DIALOG, IDOK,
     };
-    use crate::skin::SkinFile;
     use crate::ui::dialogs::fan_settings;
     use crate::ui::dialogs::helpers::{
-        COL_C0, COL_L1, COL_L2, COL_L3, COL_L4, COL_R1, COL_R2, COL_R3, combo_get_sel,
-        combo_reset_and_fill, get_check, get_dlg_i32, get_dlg_text, handle_mousewheel_scroll,
-        handle_vscroll, init_rc_dialog, invalidate_dlg_item, make_static_clickable,
-        measure_dialog_content_height, replace_color_brush, reposition_text_based_controls,
-        set_check, set_dlg_text, sync_vertical_scroll,
+        COL_C0, COL_L1, COL_L2, COL_L3, COL_L4, combo_get_sel, combo_reset_and_fill, get_check,
+        get_dlg_i32, get_dlg_text, handle_mousewheel_scroll, handle_vscroll, init_rc_dialog,
+        measure_dialog_content_height, reposition_text_based_controls, set_check, set_dlg_text,
+        sync_vertical_scroll,
     };
     use crate::ui::dialogs::modern_chrome::{
         WM_SIDEBAR_SELECT, create_options_sidebar, handle_warm_ctlcolor,
         handle_warm_ctlcolor_cards, paint_options_chrome, set_sidebar_active,
         style_dialog_children, style_dialog_children_on_surface,
     };
-    use crate::ui::dialogs::sub_dialogs::{
-        show_display_text_dialog, show_main_color_dialog, show_select_connections_dialog,
-    };
+    use crate::ui::dialogs::sub_dialogs::show_select_connections_dialog;
     use crate::ui::dialogs::taskbar_settings;
     use crate::ui::theme::BG_SURFACE;
-    use crate::win32::{
-        current_module, get_window_dpi, open_url_or_file, pick_color_dialog, pick_font_dialog,
-        scale_dpi,
-    };
+    use crate::win32::{current_module, get_window_dpi, open_url_or_file, scale_dpi};
 
     const SIDEBAR_WIDTH_96: i32 = 184;
     const HEADER_HEIGHT_96: i32 = 54;
@@ -87,17 +69,14 @@ mod win {
         pub initial_tab: usize,
         pub active_tab: usize,
         pub tab_titles: Vec<String>,
-        pub skin: SkinFile,
-        pub plugin_items: Vec<(String, String)>,
         pub adapter_names: Vec<String>,
         pub applied: bool,
-        pub pages: [HWND; 4],
+        pub pages: [HWND; 3],
         pub sidebar: HWND,
     }
 
     thread_local! {
         static DRAFT: RefCell<Option<OptionsDraft>> = const { RefCell::new(None) };
-        static MAIN_TAB_BRUSH: RefCell<HBRUSH> = RefCell::new(HBRUSH::default());
         static GEN_SCROLL_Y: RefCell<i32> = const { RefCell::new(0) };
         static GEN_CONTENT_H: RefCell<i32> = const { RefCell::new(820) };
         static GEN_WHEEL_REMAINDER: RefCell<i32> = const { RefCell::new(0) };
@@ -105,21 +84,19 @@ mod win {
     }
 
     pub fn with_draft<R>(f: impl FnOnce(&OptionsDraft) -> R) -> Option<R> {
-        DRAFT.with(|cell| cell.borrow().as_ref().map(f))
+        DRAFT.with(|cell| cell.try_borrow().ok()?.as_ref().map(f))
     }
 
     pub fn with_draft_mut<R>(f: impl FnOnce(&mut OptionsDraft) -> R) -> Option<R> {
-        DRAFT.with(|cell| cell.borrow_mut().as_mut().map(f))
+        DRAFT.with(|cell| cell.try_borrow_mut().ok()?.as_mut().map(f))
     }
 
-    /// Show upstream `COptionsDlg` (`IDD_OPTIONS_DIALOG`) at `initial_tab`
-    /// (0=Main, 1=Taskbar, 2=General, 3=Fan Control).
+    /// Show FlowEC Options dialog (`IDD_OPTIONS_DIALOG`) at `initial_tab`
+    /// (0=Fan Control, 1=Taskbar Settings, 2=General Settings).
     pub fn show_options_dialog(
         owner: HWND,
         cfg: &mut AppConfig,
         ecc_client: EccClient,
-        skin: &SkinFile,
-        plugin_items: &[(String, String)],
         adapter_names: &[String],
         initial_tab: usize,
     ) -> bool {
@@ -128,14 +105,12 @@ mod win {
             *cell.borrow_mut() = Some(OptionsDraft {
                 cfg: cfg.clone(),
                 ecc_client,
-                initial_tab: initial_tab.min(3),
-                active_tab: initial_tab.min(3),
+                initial_tab: initial_tab.min(2),
+                active_tab: initial_tab.min(2),
                 tab_titles: Vec::new(),
-                skin: skin.clone(),
-                plugin_items: plugin_items.to_vec(),
                 adapter_names: adapter_names.to_vec(),
                 applied: false,
-                pages: [HWND::default(); 4],
+                pages: [HWND::default(); 3],
                 sidebar: HWND::default(),
             });
         });
@@ -187,19 +162,18 @@ mod win {
                 }
 
                 let titles = vec![
-                    load_text("IDS_MAIN_WINDOW_SETTINGS"),
+                    "风扇控制".to_owned(),
                     load_text("IDS_TASKBAR_WINDOW_SETTINGS"),
                     load_text("IDS_GENERAL_SETTINGS"),
-                    "风扇控制".to_owned(),
                 ];
 
                 let hinst = current_module();
                 let p0 = unsafe {
                     CreateDialogParamW(
                         hinst,
-                        PCWSTR(usize::from(IDD_MAIN_WND_SETTINGS_DIALOG) as *const u16),
+                        PCWSTR(usize::from(IDD_FAN_SETTINGS_DIALOG) as *const u16),
                         hwnd,
-                        Some(main_tab_proc),
+                        Some(fan_settings::fan_tab_proc),
                         LPARAM(0),
                     )
                 }
@@ -224,20 +198,10 @@ mod win {
                     )
                 }
                 .unwrap_or_default();
-                let p3 = unsafe {
-                    CreateDialogParamW(
-                        hinst,
-                        PCWSTR(usize::from(IDD_FAN_SETTINGS_DIALOG) as *const u16),
-                        hwnd,
-                        Some(fan_settings::fan_tab_proc),
-                        LPARAM(0),
-                    )
-                }
-                .unwrap_or_default();
 
-                if !p3.0.is_null() {
+                if !p0.0.is_null() {
                     let mut page_rect = RECT::default();
-                    if unsafe { GetClientRect(p3, &mut page_rect) }.is_ok() {
+                    if unsafe { GetClientRect(p0, &mut page_rect) }.is_ok() {
                         OPTIONS_BASE_PAGE_WIDTH.with(|width| {
                             *width.borrow_mut() = page_rect.right - page_rect.left;
                         });
@@ -258,7 +222,7 @@ mod win {
                 let init_tab = with_draft(|d| d.initial_tab).unwrap_or(0);
                 let sidebar = create_options_sidebar(hwnd, titles.clone(), init_tab);
                 with_draft_mut(|d| {
-                    d.pages = [p0, p1, p2, p3];
+                    d.pages = [p0, p1, p2];
                     d.sidebar = sidebar;
                     d.tab_titles = titles;
                     d.active_tab = init_tab;
@@ -299,7 +263,7 @@ mod win {
                 0
             }
             WM_SIDEBAR_SELECT => {
-                let sel = wparam.0.min(3);
+                let sel = wparam.0.min(2);
                 switch_visible_page(hwnd, sel);
                 1
             }
@@ -338,10 +302,9 @@ mod win {
 
     fn page_subtitle(idx: usize) -> &'static str {
         match idx {
-            0 => "自定义桌面悬浮窗字体、颜色、显示格式与双击行为",
+            0 => "实时监控 CPU/GPU 温度与双风扇转速，调整温控模式与阶梯曲线",
             1 => "配置 Windows 任务栏嵌入监控条布局、配色与显示项",
-            2 => "管理语言、硬件传感器、告警阈值与开机自启策略",
-            _ => "实时监控 CPU/GPU 温度与双风扇转速，调整温控模式与阶梯曲线",
+            _ => "管理语言、硬件传感器、告警阈值与开机自启策略",
         }
     }
 
@@ -395,7 +358,8 @@ mod win {
         let cancel_x = apply_x - gap - bw;
         let ok_x = cancel_x - gap - bw;
 
-        // SAFETY: Repositioning left sidebar, footer buttons, and all 4 child tab pages.
+        let handles = with_draft(|d| (d.sidebar, d.pages));
+        // SAFETY: Repositioning left sidebar, footer buttons, and all 3 child tab pages.
         unsafe {
             if let Ok(b) = GetDlgItem(hwnd, i32::from(IDOK)) {
                 let _ = MoveWindow(b, ok_x, btn_y, bw, bh, true);
@@ -410,16 +374,16 @@ mod win {
             let page_y = header_h;
             let pw = (cw - sidebar_w).max(160);
             let ph = (ch - header_h - footer_h).max(120);
-            with_draft(|d| {
-                if !d.sidebar.0.is_null() {
-                    let _ = MoveWindow(d.sidebar, 0, 0, sidebar_w, ch, true);
+            if let Some((sidebar, pages)) = handles {
+                if !sidebar.0.is_null() {
+                    let _ = MoveWindow(sidebar, 0, 0, sidebar_w, ch, true);
                 }
-                for &p in &d.pages {
+                for p in pages {
                     if !p.0.is_null() {
                         let _ = MoveWindow(p, page_x, page_y, pw, ph, true);
                     }
                 }
-            });
+            }
         }
     }
 
@@ -477,269 +441,38 @@ mod win {
     }
 
     fn switch_visible_page(parent: HWND, active: usize) {
-        with_draft_mut(|d| {
+        let handles = with_draft_mut(|d| {
             d.active_tab = active;
-            set_sidebar_active(d.sidebar, active);
-            for (i, &p) in d.pages.iter().enumerate() {
+            (d.sidebar, d.pages)
+        });
+        if let Some((sidebar, pages)) = handles {
+            set_sidebar_active(sidebar, active);
+            for (i, p) in pages.iter().copied().enumerate() {
                 if !p.0.is_null() {
                     // SAFETY: Showing active child tab page and hiding others.
                     let _ = unsafe { ShowWindow(p, if i == active { SW_SHOW } else { SW_HIDE }) };
                 }
             }
-        });
+        }
         // SAFETY: Repainting page header title/subtitle for newly active tab.
         let _ = unsafe { InvalidateRect(parent, None, false) };
     }
 
     fn collect_all_tabs() {
+        let Some(pages) = with_draft(|d| d.pages) else {
+            return;
+        };
+        if !pages[0].0.is_null() {
+            fan_settings::save_fan_tab(pages[0]);
+        }
         with_draft_mut(|d| {
-            let pages = d.pages;
-            if !pages[0].0.is_null() {
-                save_main_tab(pages[0], &mut d.cfg);
-            }
             if !pages[1].0.is_null() {
                 taskbar_settings::save_controls(pages[1], &mut d.cfg);
             }
             if !pages[2].0.is_null() {
                 save_general_tab(pages[2], &mut d.cfg);
             }
-            if !pages[3].0.is_null() {
-                fan_settings::save_fan_tab(pages[3]);
-            }
         });
-    }
-
-    // --- Tab 0: IDD_MAIN_WND_SETTINGS_DIALOG ---
-    fn load_main_tab(hwnd: HWND, cfg: &AppConfig) {
-        let fl = &cfg.floating;
-        let p = &fl.public;
-        set_dlg_text(hwnd, IDC_FONT_NAME_EDIT, &p.font.name);
-        set_dlg_text(hwnd, IDC_FONT_SIZE_EDIT, &p.font.size.to_string());
-        set_check(
-            hwnd,
-            IDC_SPECIFY_EACH_ITEM_COLOR_CHECK,
-            p.specify_each_item_color,
-        );
-        set_check(hwnd, IDC_SWITCH_UP_DOWN_CHECK, fl.swap_up_down);
-        set_check(hwnd, IDC_SPEED_SHORT_MODE_CHECK2, p.speed_short_mode);
-        set_check(
-            hwnd,
-            IDC_SEPARATE_VALUE_UNIT_CHECK,
-            p.separate_value_unit_with_space,
-        );
-        set_check(hwnd, IDC_SHOW_TOOL_TIP_CHK, p.show_tool_tip);
-
-        let m0 = load_text("IDS_USAGE_PERCENTAGE");
-        let m1 = load_text("IDS_MEMORY_USED");
-        let m2 = load_text("IDS_MEMORY_AVAILABLE");
-        let mem_idx = match p.memory_display {
-            MemoryDisplayMode::Percentage => 0,
-            MemoryDisplayMode::Used => 1,
-            MemoryDisplayMode::Available => 2,
-        };
-        combo_reset_and_fill(
-            hwnd,
-            IDC_MEMORY_DISPLAY_COMBO,
-            &[m0.as_str(), m1.as_str(), m2.as_str()],
-            mem_idx,
-        );
-
-        set_check(hwnd, IDC_UNIT_BYTE_RADIO, p.unit_byte);
-        set_check(hwnd, IDC_UNIT_BIT_RADIO, !p.unit_byte);
-        let u0 = load_text("IDS_AUTO");
-        let u1 = format!("{} KB/s", load_text("IDS_FIXED_AS"));
-        let u2 = format!("{} MB/s", load_text("IDS_FIXED_AS"));
-        let u_idx = match p.speed_unit {
-            SpeedUnitSelect::Auto => 0,
-            SpeedUnitSelect::FixedKb => 1,
-            SpeedUnitSelect::FixedMb => 2,
-        };
-        combo_reset_and_fill(
-            hwnd,
-            IDC_UNIT_COMBO,
-            &[u0.as_str(), u1.as_str(), u2.as_str()],
-            u_idx,
-        );
-        set_check(hwnd, IDC_HIDE_UNIT_CHECK, p.hide_unit);
-        set_check(hwnd, IDC_HIDE_PERCENTAGE_CHECK, p.hide_percent);
-
-        set_check(hwnd, IDC_ALWAYS_ON_TOP_CHECK, fl.always_on_top);
-        set_check(hwnd, IDC_MOUSE_PENETRATE_CHECK, fl.mouse_penetrate);
-        set_check(hwnd, IDC_LOCK_WINDOW_POS_CHECK, fl.lock_position);
-        set_check(hwnd, IDC_ALOW_OUT_OF_BORDER_CHECK, fl.allow_out_of_border);
-        set_check(hwnd, IDC_FULLSCREEN_HIDE_CHECK, fl.hide_on_fullscreen);
-
-        let d0 = load_text("IDS_OPEN_CONNECTION_DETIAL");
-        let d1 = load_text("IDS_OPEN_HISTORICAL_TRAFFIC");
-        let d2 = load_text("IDS_SHOW_HIDE_MORE_INFO");
-        let d3 = load_text("IDS_OPEN_OPTION_SETTINGS");
-        let d4 = load_text("IDS_OPEN_TASK_MANAGER");
-        let d5 = "打开指定应用程序".to_owned();
-        let d6 = load_text("IDS_CHANGE_SKIN");
-        let d7 = load_text("IDS_NONE");
-        let d8 = "打开风扇控制设置";
-        combo_reset_and_fill(
-            hwnd,
-            IDC_DOUBLE_CLICK_COMBO,
-            &[
-                d0.as_str(),
-                d1.as_str(),
-                d2.as_str(),
-                d3.as_str(),
-                d4.as_str(),
-                d5.as_str(),
-                d6.as_str(),
-                d7.as_str(),
-                d8,
-            ],
-            p.double_click_action.to_combo_index(),
-        );
-        set_dlg_text(hwnd, IDC_EXE_PATH_EDIT, &p.double_click_exe);
-
-        MAIN_TAB_BRUSH.with(|b| {
-            let _ = replace_color_brush(&mut b.borrow_mut(), fl.primary_text_color());
-        });
-        invalidate_dlg_item(hwnd, IDC_TEXT_COLOR_STATIC);
-    }
-
-    fn save_main_tab(hwnd: HWND, cfg: &mut AppConfig) {
-        let fl = &mut cfg.floating;
-        let name = get_dlg_text(hwnd, IDC_FONT_NAME_EDIT);
-        if !name.trim().is_empty() {
-            fl.public.font.name = name.trim().to_owned();
-        }
-        fl.public.font.size = get_dlg_i32(hwnd, IDC_FONT_SIZE_EDIT, 10).clamp(5, 72);
-        fl.public.specify_each_item_color = get_check(hwnd, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK);
-        fl.swap_up_down = get_check(hwnd, IDC_SWITCH_UP_DOWN_CHECK);
-        fl.public.speed_short_mode = get_check(hwnd, IDC_SPEED_SHORT_MODE_CHECK2);
-        fl.public.separate_value_unit_with_space = get_check(hwnd, IDC_SEPARATE_VALUE_UNIT_CHECK);
-        fl.public.show_tool_tip = get_check(hwnd, IDC_SHOW_TOOL_TIP_CHK);
-        fl.public.memory_display = match combo_get_sel(hwnd, IDC_MEMORY_DISPLAY_COMBO) {
-            1 => MemoryDisplayMode::Used,
-            2 => MemoryDisplayMode::Available,
-            _ => MemoryDisplayMode::Percentage,
-        };
-        fl.public.unit_byte = get_check(hwnd, IDC_UNIT_BYTE_RADIO);
-        fl.public.speed_unit = match combo_get_sel(hwnd, IDC_UNIT_COMBO) {
-            1 => SpeedUnitSelect::FixedKb,
-            2 => SpeedUnitSelect::FixedMb,
-            _ => SpeedUnitSelect::Auto,
-        };
-        fl.public.hide_unit = get_check(hwnd, IDC_HIDE_UNIT_CHECK);
-        fl.public.hide_percent = get_check(hwnd, IDC_HIDE_PERCENTAGE_CHECK);
-        fl.always_on_top = get_check(hwnd, IDC_ALWAYS_ON_TOP_CHECK);
-        fl.mouse_penetrate = get_check(hwnd, IDC_MOUSE_PENETRATE_CHECK);
-        fl.lock_position = get_check(hwnd, IDC_LOCK_WINDOW_POS_CHECK);
-        fl.allow_out_of_border = get_check(hwnd, IDC_ALOW_OUT_OF_BORDER_CHECK);
-        fl.hide_on_fullscreen = get_check(hwnd, IDC_FULLSCREEN_HIDE_CHECK);
-        fl.public.double_click_action =
-            DoubleClickAction::from_combo_index(combo_get_sel(hwnd, IDC_DOUBLE_CLICK_COMBO));
-        fl.public.double_click_exe = get_dlg_text(hwnd, IDC_EXE_PATH_EDIT);
-    }
-
-    unsafe extern "system" fn main_tab_proc(
-        hwnd: HWND,
-        msg: u32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-    ) -> isize {
-        match msg {
-            WM_INITDIALOG => {
-                translate_dialog(hwnd);
-                reposition_main_controls(hwnd);
-                style_dialog_children(hwnd, &[]);
-                make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC);
-                with_draft(|d| load_main_tab(hwnd, &d.cfg));
-                1
-            }
-            WM_CTLCOLORSTATIC => {
-                let ctrl = HWND(lparam.0 as *mut _);
-                if unsafe { GetDlgItem(hwnd, i32::from(IDC_TEXT_COLOR_STATIC)) }.ok() == Some(ctrl)
-                {
-                    return MAIN_TAB_BRUSH.with(|b| b.borrow().0 as isize);
-                }
-                handle_warm_ctlcolor_cards(hwnd, msg, wparam, lparam).unwrap_or(0)
-            }
-            WM_ERASEBKGND | WM_CTLCOLORDLG | WM_CTLCOLORBTN | WM_CTLCOLOREDIT
-            | WM_CTLCOLORLISTBOX => {
-                handle_warm_ctlcolor_cards(hwnd, msg, wparam, lparam).unwrap_or(0)
-            }
-            WM_COMMAND => {
-                let id = (wparam.0 & 0xFFFF) as u16;
-                match id {
-                    IDC_SET_FONT_BUTTON => {
-                        let dpi = get_window_dpi(hwnd) as u32;
-                        with_draft_mut(|d| {
-                            if let Some(f) =
-                                pick_font_dialog(hwnd, &d.cfg.floating.public.font, dpi)
-                            {
-                                d.cfg.floating.public.font = f;
-                                set_dlg_text(
-                                    hwnd,
-                                    IDC_FONT_NAME_EDIT,
-                                    &d.cfg.floating.public.font.name,
-                                );
-                                set_dlg_text(
-                                    hwnd,
-                                    IDC_FONT_SIZE_EDIT,
-                                    &d.cfg.floating.public.font.size.to_string(),
-                                );
-                            }
-                        });
-                        1
-                    }
-                    IDC_TEXT_COLOR_STATIC => {
-                        with_draft_mut(|d| {
-                            if get_check(hwnd, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK) {
-                                show_main_color_dialog(hwnd, &mut d.cfg.floating.text_colors);
-                            } else if let Some(picked) =
-                                pick_color_dialog(hwnd, d.cfg.floating.primary_text_color())
-                            {
-                                for c in d.cfg.floating.text_colors.values_mut() {
-                                    *c = picked;
-                                }
-                            }
-                            let c = d.cfg.floating.primary_text_color();
-                            MAIN_TAB_BRUSH.with(|b| {
-                                let _ = replace_color_brush(&mut b.borrow_mut(), c);
-                            });
-                            invalidate_dlg_item(hwnd, IDC_TEXT_COLOR_STATIC);
-                        });
-                        1
-                    }
-                    IDC_DISPLAY_TEXT_SETTING_BUTTON => {
-                        with_draft_mut(|d| {
-                            let _ = show_display_text_dialog(
-                                hwnd,
-                                true,
-                                &mut d.cfg.floating.public.disp_str,
-                            );
-                        });
-                        1
-                    }
-                    IDC_RESOTRE_SKIN_DEFAULT_BUTTON => {
-                        with_draft_mut(|d| {
-                            let skin = d.skin.clone();
-                            skin.apply_defaults_to_floating(&mut d.cfg.floating);
-                            load_main_tab(hwnd, &d.cfg);
-                        });
-                        1
-                    }
-                    _ => 0,
-                }
-            }
-            WM_DESTROY => {
-                MAIN_TAB_BRUSH.with(|b| {
-                    let mut slot = b.borrow_mut();
-                    if !slot.0.is_null() {
-                        let _ = unsafe { DeleteObject(*slot) };
-                        *slot = HBRUSH::default();
-                    }
-                });
-                0
-            }
-            _ => 0,
-        }
     }
 
     // --- Tab 2: IDD_GENERAL_SETTINGS_DIALOG ---
@@ -896,6 +629,9 @@ mod win {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
                 reposition_general_controls(hwnd);
+                if let Ok(btn) = unsafe { GetDlgItem(hwnd, i32::from(IDC_PLUGIN_MANAGE_BUTTON)) } {
+                    let _ = unsafe { ShowWindow(btn, SW_HIDE) };
+                }
                 style_dialog_children(hwnd, &[]);
                 let measured =
                     measure_dialog_content_height(hwnd, scale_dpi(12, get_window_dpi(hwnd)));
@@ -937,6 +673,14 @@ mod win {
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 match id {
+                    IDC_CHECK_NOW_BUTTON => {
+                        open_url_or_file("https://github.com/buglyz/FlowEC/releases");
+                        1
+                    }
+                    IDC_RESET_AUTO_RUN_BUTTON => {
+                        let _ = autostart::set_auto_start(get_check(hwnd, IDC_AUTO_RUN_CHECK));
+                        1
+                    }
                     IDC_OPEN_CONFIG_PATH_BUTTON => {
                         let dir = AppConfig::data_dir().to_string_lossy().into_owned();
                         open_url_or_file(&dir);
@@ -947,14 +691,15 @@ mod win {
                         1
                     }
                     IDC_SELECT_CONNECTIONS_BUTTON => {
-                        with_draft_mut(|d| {
-                            let all = d.adapter_names.clone();
-                            let _ = show_select_connections_dialog(
-                                hwnd,
-                                &all,
-                                &mut d.cfg.general.connections_hide,
-                            );
-                        });
+                        if let Some((all, mut hidden)) = with_draft(|d| {
+                            (
+                                d.adapter_names.clone(),
+                                d.cfg.general.connections_hide.clone(),
+                            )
+                        }) && show_select_connections_dialog(hwnd, &all, &mut hidden)
+                        {
+                            with_draft_mut(|d| d.cfg.general.connections_hide = hidden);
+                        }
                         1
                     }
                     _ => 0,
@@ -962,47 +707,6 @@ mod win {
             }
             _ => 0,
         }
-    }
-
-    /// Direct port of `CMainWndSettingsDlg::InitializeControls` (`MainWndSettingsDlg.cpp:36-70`).
-    fn reposition_main_controls(hwnd: HWND) {
-        reposition_text_based_controls(
-            hwnd,
-            &[
-                (COL_L4, IDC_FONT_STATIC, 0),
-                (COL_C0, IDC_FONT_NAME_EDIT, 0),
-                (COL_R1, IDC_FONT_SIZE_STATIC, 0),
-                (COL_R2, IDC_FONT_SIZE_EDIT, 0),
-                (COL_R3, IDC_SET_FONT_BUTTON, 16),
-            ],
-        );
-        reposition_text_based_controls(
-            hwnd,
-            &[
-                (COL_L2, IDC_TXT_COLOR_LABEL_STATIC, 0),
-                (COL_L1, IDC_TEXT_COLOR_STATIC, 0),
-                (COL_C0, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK, 16),
-                (COL_R1, IDC_RESOTRE_SKIN_DEFAULT_BUTTON, 16),
-            ],
-        );
-        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_DISPLAY_TEXT_SETTING_BUTTON, 16)]);
-        reposition_text_based_controls(
-            hwnd,
-            &[
-                (COL_L1, IDC_MEMORY_DISPLAY_MODE_STATIC, 0),
-                (COL_C0, IDC_MEMORY_DISPLAY_COMBO, 0),
-            ],
-        );
-        reposition_text_based_controls(
-            hwnd,
-            &[
-                (COL_L1, IDC_DOUBLE_CLICK_ACTION_STATIC, 0),
-                (COL_C0, IDC_DOUBLE_CLICK_COMBO, 0),
-                (COL_L1, IDC_EXE_PATH_STATIC, 0),
-                (COL_C0, IDC_EXE_PATH_EDIT, 0),
-                (COL_R1, IDC_BROWSE_BUTTON, 0),
-            ],
-        );
     }
 
     /// Direct port of `CGeneralSettingsDlg::InitializeControls` (`GeneralSettingsDlg.cpp:69-134`).
@@ -1072,7 +776,6 @@ mod win {
                 (COL_L1, IDC_RESTORE_DEFAULT_TIME_SPAN_BUTTON, 16),
             ],
         );
-        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_PLUGIN_MANAGE_BUTTON, 32)]);
     }
 
     #[cfg(test)]

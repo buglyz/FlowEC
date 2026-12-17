@@ -128,20 +128,19 @@ pub enum TemperatureUnit {
     Fahrenheit,
 }
 
-/// Upstream `enum class DoubleClickAction`.
+/// Taskbar double-click action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum DoubleClickAction {
     #[default]
     ConnectionInfo,
     HistoryTraffic,
-    ShowMoreInfo,
     Options,
     TaskManager,
     SpecificApp,
-    ChangeSkin,
-    None,
     FanControl,
+    #[serde(alias = "show_more_info", alias = "change_skin")]
+    None,
 }
 
 impl DoubleClickAction {
@@ -149,13 +148,11 @@ impl DoubleClickAction {
         match self {
             Self::ConnectionInfo => 0,
             Self::HistoryTraffic => 1,
-            Self::ShowMoreInfo => 2,
-            Self::Options => 3,
-            Self::TaskManager => 4,
-            Self::SpecificApp => 5,
-            Self::ChangeSkin => 6,
-            Self::None => 7,
-            Self::FanControl => 8,
+            Self::Options => 2,
+            Self::TaskManager => 3,
+            Self::SpecificApp => 4,
+            Self::FanControl => 5,
+            Self::None => 6,
         }
     }
 
@@ -163,12 +160,10 @@ impl DoubleClickAction {
         match idx {
             0 => Self::ConnectionInfo,
             1 => Self::HistoryTraffic,
-            2 => Self::ShowMoreInfo,
-            3 => Self::Options,
-            4 => Self::TaskManager,
-            5 => Self::SpecificApp,
-            6 => Self::ChangeSkin,
-            8 => Self::FanControl,
+            2 => Self::Options,
+            3 => Self::TaskManager,
+            4 => Self::SpecificApp,
+            5 => Self::FanControl,
             _ => Self::None,
         }
     }
@@ -239,18 +234,11 @@ impl Default for PublicDisplaySettings {
 }
 
 impl PublicDisplaySettings {
-    pub fn label_for(&self, item: DisplayItem, is_main_window: bool) -> String {
+    pub fn label_for(&self, item: DisplayItem) -> String {
         self.disp_str
             .get(item.ini_key_name())
             .cloned()
-            .unwrap_or_else(|| item.default_disp_string(is_main_window))
-    }
-
-    pub fn plugin_label_for(&self, plugin_id: &str, default_label: &str) -> String {
-        self.disp_str
-            .get(plugin_id)
-            .cloned()
-            .unwrap_or_else(|| format!("{default_label} "))
+            .unwrap_or_else(|| item.default_disp_string())
     }
 
     pub const fn speed_unit_base(&self) -> SpeedUnit {
@@ -320,8 +308,6 @@ pub struct GeneralConfig {
     pub auto_start: bool,
     pub auto_run_by_task_scheduler: bool,
     pub show_notify_icon: bool,
-    pub notify_icon_selected: u8,
-    pub notify_icon_auto_adapt: bool,
     pub language_bcp47: String,
     pub show_all_interface: bool,
     pub cpu_usage_by_pdh: bool,
@@ -337,7 +323,6 @@ pub struct GeneralConfig {
     pub history_view_type: HistoryViewType,
     pub sunday_first: bool,
     pub connections_hide: BTreeSet<String>,
-    pub disabled_plugins: BTreeSet<String>,
     pub notifications: NotificationConfig,
 }
 
@@ -349,8 +334,6 @@ impl Default for GeneralConfig {
             auto_start: false,
             auto_run_by_task_scheduler: false,
             show_notify_icon: true,
-            notify_icon_selected: 0,
-            notify_icon_auto_adapt: true,
             language_bcp47: String::new(),
             show_all_interface: true,
             cpu_usage_by_pdh: false,
@@ -366,7 +349,6 @@ impl Default for GeneralConfig {
             history_view_type: HistoryViewType::Day,
             sunday_first: true,
             connections_hide: BTreeSet::new(),
-            disabled_plugins: BTreeSet::new(),
             notifications: NotificationConfig::default(),
         }
     }
@@ -386,91 +368,7 @@ impl GeneralConfig {
     }
 }
 
-/// Direct port of upstream `MainWndSettingData` + main window `MainConfigData`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct FloatingConfig {
-    pub visible: bool,
-    pub always_on_top: bool,
-    pub mouse_penetrate: bool,
-    pub lock_position: bool,
-    pub hide_on_fullscreen: bool,
-    pub allow_out_of_border: bool,
-    pub show_more_info: bool,
-    pub swap_up_down: bool,
-    /// Transparency percentage 0..=100 (matches upstream `m_transparency`).
-    pub transparency_percent: u8,
-    pub pos_x: i32,
-    pub pos_y: i32,
-    pub skin_name: String,
-    pub skin_auto_adapt: bool,
-    pub skin_name_light_mode: String,
-    pub skin_name_dark_mode: String,
-    pub text_colors: BTreeMap<DisplayItem, u32>,
-    pub public: PublicDisplaySettings,
-}
-
-impl Default for FloatingConfig {
-    fn default() -> Self {
-        let mut text_colors = BTreeMap::new();
-        for &item in DisplayItem::ALL {
-            text_colors.insert(item, colorref(163, 244, 152));
-        }
-        Self {
-            visible: true,
-            always_on_top: true,
-            mouse_penetrate: false,
-            lock_position: false,
-            hide_on_fullscreen: true,
-            allow_out_of_border: false,
-            show_more_info: true,
-            swap_up_down: false,
-            transparency_percent: 100,
-            pos_x: 120,
-            pos_y: 120,
-            skin_name: "0默认皮肤".to_owned(),
-            skin_auto_adapt: false,
-            skin_name_light_mode: "默认皮肤2".to_owned(),
-            skin_name_dark_mode: "0默认皮肤".to_owned(),
-            text_colors,
-            public: PublicDisplaySettings {
-                font: FontInfo {
-                    name: "微软雅黑".to_owned(),
-                    size: 10,
-                    ..FontInfo::default()
-                },
-                ..PublicDisplaySettings::default()
-            },
-        }
-    }
-}
-
-impl FloatingConfig {
-    pub fn alpha_byte(&self) -> u8 {
-        ((u16::from(self.transparency_percent.clamp(20, 100)) * 255) / 100) as u8
-    }
-
-    pub fn text_color_for(&self, item: DisplayItem) -> u32 {
-        if self.public.specify_each_item_color {
-            self.text_colors
-                .get(&item)
-                .copied()
-                .unwrap_or_else(|| self.primary_text_color())
-        } else {
-            self.primary_text_color()
-        }
-    }
-
-    pub fn primary_text_color(&self) -> u32 {
-        self.text_colors
-            .get(&DisplayItem::Upload)
-            .or_else(|| self.text_colors.values().next())
-            .copied()
-            .unwrap_or(colorref(255, 255, 255))
-    }
-}
-
-/// Direct port of upstream `TaskBarSettingData`.
+/// Windows taskbar telemetry bar configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TaskbarConfig {
@@ -489,7 +387,6 @@ pub struct TaskbarConfig {
 
     pub display_items: BTreeSet<DisplayItem>,
     pub item_order: Vec<usize>,
-    pub plugin_display_items: BTreeSet<String>,
 
     pub show_taskbar_wnd_in_secondary_display: bool,
     pub secondary_display_index: usize,
@@ -544,7 +441,6 @@ impl Default for TaskbarConfig {
 
             display_items,
             item_order: (0..DisplayItem::ALL.len()).collect(),
-            plugin_display_items: BTreeSet::new(),
 
             show_taskbar_wnd_in_secondary_display: false,
             secondary_display_index: 0,
@@ -671,7 +567,7 @@ impl TaskbarConfig {
                 out.push(item);
             }
         }
-        if out.is_empty() && self.plugin_display_items.is_empty() {
+        if out.is_empty() {
             out.push(DisplayItem::Upload);
         }
         out
@@ -681,7 +577,7 @@ impl TaskbarConfig {
     pub fn toggle_item(&mut self, item: DisplayItem) {
         if self.display_items.contains(&item) {
             self.display_items.remove(&item);
-            if self.display_items.is_empty() && self.plugin_display_items.is_empty() {
+            if self.display_items.is_empty() {
                 self.display_items.insert(DisplayItem::Upload);
             }
         } else {
@@ -695,7 +591,6 @@ impl TaskbarConfig {
 #[serde(default)]
 pub struct AppConfig {
     pub general: GeneralConfig,
-    pub floating: FloatingConfig,
     pub taskbar: TaskbarConfig,
 }
 
@@ -717,20 +612,8 @@ impl AppConfig {
         Self::data_dir().join("history_traffic.json")
     }
 
-    pub fn skins_dir() -> PathBuf {
-        Self::data_dir().join("skins")
-    }
-
     pub fn language_dir() -> PathBuf {
         Self::data_dir().join("language")
-    }
-
-    pub fn plugins_dir() -> PathBuf {
-        Self::data_dir().join("plugins")
-    }
-
-    pub fn plugin_config_dir() -> PathBuf {
-        Self::data_dir().join("plugins_config")
     }
 
     pub fn load_from(path: &Path) -> AppResult<Self> {
@@ -756,7 +639,6 @@ impl AppConfig {
 
     pub fn sanitize(&mut self) {
         self.general.refresh_interval_ms = self.general.refresh_interval_ms.clamp(200, 30_000);
-        self.floating.transparency_percent = self.floating.transparency_percent.clamp(20, 100);
         self.taskbar.item_space = self.taskbar.item_space.clamp(0, 32);
         self.taskbar.vertical_margin = self.taskbar.vertical_margin.clamp(-10, 10);
         self.taskbar.window_offset_top = self.taskbar.window_offset_top.clamp(-20, 20);
@@ -794,7 +676,6 @@ mod tests {
     fn sanitize_clamps_settings_and_repairs_duplicate_item_order() {
         let mut cfg = AppConfig::default();
         cfg.general.refresh_interval_ms = 1;
-        cfg.floating.transparency_percent = 101;
         cfg.taskbar.item_space = -1;
         cfg.taskbar.vertical_margin = -99;
         cfg.taskbar.window_offset_top = 99;
@@ -807,7 +688,6 @@ mod tests {
         cfg.sanitize();
 
         assert_eq!(cfg.general.refresh_interval_ms, 200);
-        assert_eq!(cfg.floating.transparency_percent, 100);
         assert_eq!(cfg.taskbar.item_space, 0);
         assert_eq!(cfg.taskbar.vertical_margin, -10);
         assert_eq!(cfg.taskbar.window_offset_top, 20);
@@ -832,5 +712,32 @@ mod tests {
                 .len(),
             DisplayItem::ALL.len()
         );
+    }
+
+    #[test]
+    fn deserializes_legacy_config_with_removed_sections_cleanly() {
+        let legacy = r#"
+            [general]
+            refresh_interval_ms = 500
+            disabled_plugins = ["demo.dll"]
+
+            [floating]
+            visible = true
+            skin_name = "0默认皮肤"
+
+            [taskbar]
+            item_space = 6
+            plugin_display_items = ["demo"]
+
+            [taskbar.public]
+            double_click_action = "change_skin"
+        "#;
+        let parsed: Result<AppConfig, _> = toml::from_str(legacy);
+        assert!(parsed.is_ok());
+        if let Ok(cfg) = parsed {
+            assert_eq!(cfg.general.refresh_interval_ms, 500);
+            assert_eq!(cfg.taskbar.item_space, 6);
+            assert_eq!(cfg.taskbar.public.double_click_action, DoubleClickAction::None);
+        }
     }
 }

@@ -57,8 +57,7 @@ pub struct SystemMonitor {
 }
 
 fn item_displayed(config: &AppConfig, item: DisplayItem) -> bool {
-    (config.taskbar.enabled && config.taskbar.display_items.contains(&item))
-        || (config.floating.visible && config.floating.show_more_info)
+    config.taskbar.enabled && config.taskbar.display_items.contains(&item)
 }
 
 fn wants_cpu_temp(config: &AppConfig) -> bool {

@@ -176,13 +176,11 @@ mod win {
 
         let d0 = load_text("IDS_OPEN_CONNECTION_DETIAL");
         let d1 = load_text("IDS_OPEN_HISTORICAL_TRAFFIC");
-        let d2 = load_text("IDS_SHOW_HIDE_CPU_MEMORY");
-        let d3 = load_text("IDS_OPEN_OPTION_SETTINGS");
-        let d4 = load_text("IDS_OPEN_TASK_MANAGER");
-        let d5 = "打开指定应用程序".to_owned();
-        let d6 = load_text("IDS_CHANGE_SKIN");
-        let d7 = load_text("IDS_NONE");
-        let d8 = "打开风扇控制设置";
+        let d2 = load_text("IDS_OPEN_OPTION_SETTINGS");
+        let d3 = load_text("IDS_OPEN_TASK_MANAGER");
+        let d4 = "打开指定应用程序".to_owned();
+        let d5 = "打开风扇控制设置";
+        let d6 = load_text("IDS_NONE");
         combo_reset_and_fill(
             hwnd,
             IDC_DOUBLE_CLICK_COMBO,
@@ -192,10 +190,8 @@ mod win {
                 d2.as_str(),
                 d3.as_str(),
                 d4.as_str(),
-                d5.as_str(),
+                d5,
                 d6.as_str(),
-                d7.as_str(),
-                d8,
             ],
             p.double_click_action.to_combo_index(),
         );
@@ -399,113 +395,111 @@ mod win {
                 match id {
                     IDC_SET_FONT_BUTTON1 => {
                         let dpi = get_window_dpi(hwnd) as u32;
-                        with_draft_mut(|d| {
-                            if let Some(f) = pick_font_dialog(hwnd, &d.cfg.taskbar.public.font, dpi)
-                            {
-                                d.cfg.taskbar.public.font = f;
-                                set_dlg_text(
-                                    hwnd,
-                                    IDC_FONT_NAME_EDIT1,
-                                    &d.cfg.taskbar.public.font.name,
-                                );
-                                set_dlg_text(
-                                    hwnd,
-                                    IDC_FONT_SIZE_EDIT1,
-                                    &d.cfg.taskbar.public.font.size.to_string(),
-                                );
-                            }
-                        });
+                        if let Some(cur_font) = with_draft(|d| d.cfg.taskbar.public.font.clone())
+                            && let Some(f) = pick_font_dialog(hwnd, &cur_font, dpi)
+                        {
+                            set_dlg_text(hwnd, IDC_FONT_NAME_EDIT1, &f.name);
+                            set_dlg_text(hwnd, IDC_FONT_SIZE_EDIT1, &f.size.to_string());
+                            with_draft_mut(|d| d.cfg.taskbar.public.font = f);
+                        }
                         1
                     }
                     IDC_TEXT_COLOR_STATIC1 => {
-                        with_draft_mut(|d| {
-                            let specify = get_check(hwnd, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK);
-                            if specify {
-                                show_taskbar_color_dialog(hwnd, &mut d.cfg.taskbar.text_colors);
-                            } else {
-                                let cur = d.cfg.taskbar.primary_colors().label;
-                                if let Some(picked) = pick_color_dialog(hwnd, cur) {
-                                    for c in d.cfg.taskbar.text_colors.values_mut() {
-                                        c.label = picked;
-                                        c.value = picked;
-                                    }
-                                }
+                        let specify = get_check(hwnd, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK);
+                        if specify {
+                            if let Some(mut colors) =
+                                with_draft(|d| d.cfg.taskbar.text_colors.clone())
+                                && show_taskbar_color_dialog(hwnd, &mut colors)
+                            {
+                                with_draft_mut(|d| d.cfg.taskbar.text_colors = colors);
                             }
-                            let c = d.cfg.taskbar.primary_colors().label;
+                        } else if let Some(cur) =
+                            with_draft(|d| d.cfg.taskbar.primary_colors().label)
+                            && let Some(picked) = pick_color_dialog(hwnd, cur)
+                        {
+                            with_draft_mut(|d| {
+                                for c in d.cfg.taskbar.text_colors.values_mut() {
+                                    c.label = picked;
+                                    c.value = picked;
+                                }
+                            });
+                        }
+                        if let Some(c) = with_draft(|d| d.cfg.taskbar.primary_colors().label) {
                             TAB_UI.with(|u| {
                                 let _ = replace_color_brush(&mut u.borrow_mut().text_brush, c);
                             });
                             invalidate_dlg_item(hwnd, IDC_TEXT_COLOR_STATIC1);
-                        });
+                        }
                         1
                     }
                     IDC_TEXT_COLOR_STATIC2 => {
-                        with_draft_mut(|d| {
-                            if let Some(picked) = pick_color_dialog(hwnd, d.cfg.taskbar.back_color)
-                            {
-                                d.cfg.taskbar.back_color = picked;
-                                TAB_UI.with(|u| {
-                                    let _ =
-                                        replace_color_brush(&mut u.borrow_mut().back_brush, picked);
-                                });
-                                invalidate_dlg_item(hwnd, IDC_TEXT_COLOR_STATIC2);
-                            }
-                        });
+                        if let Some(cur) = with_draft(|d| d.cfg.taskbar.back_color)
+                            && let Some(picked) = pick_color_dialog(hwnd, cur)
+                        {
+                            with_draft_mut(|d| d.cfg.taskbar.back_color = picked);
+                            TAB_UI.with(|u| {
+                                let _ = replace_color_brush(&mut u.borrow_mut().back_brush, picked);
+                            });
+                            invalidate_dlg_item(hwnd, IDC_TEXT_COLOR_STATIC2);
+                        }
                         1
                     }
                     IDC_TEXT_COLOR_STATIC3 => {
-                        with_draft_mut(|d| {
-                            if let Some(picked) =
-                                pick_color_dialog(hwnd, d.cfg.taskbar.status_bar_color)
-                            {
-                                d.cfg.taskbar.status_bar_color = picked;
-                                TAB_UI.with(|u| {
-                                    let _ = replace_color_brush(
-                                        &mut u.borrow_mut().graph_brush,
-                                        picked,
-                                    );
-                                });
-                                invalidate_dlg_item(hwnd, IDC_TEXT_COLOR_STATIC3);
-                            }
-                        });
+                        if let Some(cur) = with_draft(|d| d.cfg.taskbar.status_bar_color)
+                            && let Some(picked) = pick_color_dialog(hwnd, cur)
+                        {
+                            with_draft_mut(|d| d.cfg.taskbar.status_bar_color = picked);
+                            TAB_UI.with(|u| {
+                                let _ =
+                                    replace_color_brush(&mut u.borrow_mut().graph_brush, picked);
+                            });
+                            invalidate_dlg_item(hwnd, IDC_TEXT_COLOR_STATIC3);
+                        }
                         1
                     }
                     IDC_DEFAULT_STYLE_BUTTON => {
                         if let Some(idx) = show_preset_popup(hwnd, IDC_DEFAULT_STYLE_BUTTON) {
-                            with_draft_mut(|d| {
+                            let updated = with_draft_mut(|d| {
                                 d.cfg.taskbar.apply_preset(idx);
-                                load_controls(hwnd, &d.cfg);
+                                d.cfg.clone()
                             });
+                            if let Some(cfg) = updated {
+                                load_controls(hwnd, &cfg);
+                            }
                         }
                         1
                     }
                     IDC_AUTO_ADAPT_SETTINGS_BUTTON => {
-                        with_draft_mut(|d| {
-                            let _ = show_auto_adapt_settings_dialog(hwnd, &mut d.cfg);
-                        });
+                        if let Some(mut cfg) = with_draft(|d| d.cfg.clone())
+                            && show_auto_adapt_settings_dialog(hwnd, &mut cfg)
+                        {
+                            with_draft_mut(|d| d.cfg = cfg);
+                        }
                         1
                     }
                     IDC_DISPLAY_TEXT_SETTING_BUTTON => {
-                        with_draft_mut(|d| {
-                            let _ = show_display_text_dialog(
-                                hwnd,
-                                false,
-                                &mut d.cfg.taskbar.public.disp_str,
-                            );
-                        });
+                        if let Some(mut disp) =
+                            with_draft(|d| d.cfg.taskbar.public.disp_str.clone())
+                            && show_display_text_dialog(hwnd, &mut disp)
+                        {
+                            with_draft_mut(|d| d.cfg.taskbar.public.disp_str = disp);
+                        }
                         1
                     }
                     IDC_SET_ORDER_BUTTON => {
-                        with_draft_mut(|d| {
-                            let pitems = d.plugin_items.clone();
-                            let _ = show_set_item_order_dialog(hwnd, &mut d.cfg, &pitems);
-                        });
+                        if let Some(mut cfg) = with_draft(|d| d.cfg.clone())
+                            && show_set_item_order_dialog(hwnd, &mut cfg)
+                        {
+                            with_draft_mut(|d| d.cfg = cfg);
+                        }
                         1
                     }
                     IDC_WIN11_SETTINGS_BUTTON => {
-                        with_draft_mut(|d| {
-                            let _ = show_win11_taskbar_dialog(hwnd, &mut d.cfg);
-                        });
+                        if let Some(mut cfg) = with_draft(|d| d.cfg.clone())
+                            && show_win11_taskbar_dialog(hwnd, &mut cfg)
+                        {
+                            with_draft_mut(|d| d.cfg = cfg);
+                        }
                         1
                     }
                     _ => 0,

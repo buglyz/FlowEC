@@ -13,29 +13,20 @@ mod win {
     use crate::ecc::types::FanUiSnapshot;
     use crate::i18n::{load_menu_text, load_text};
     use crate::monitor::AdapterSnapshot;
-    use crate::plugin::PluginManager;
     use crate::resource::{
-        ID_ALOW_OUT_OF_BORDER, ID_ALWAYS_ON_TOP, ID_APP_ABOUT, ID_APP_EXIT, ID_CHANGE_NOTIFY_ICON,
-        ID_CHANGE_SKIN, ID_CHECK_UPDATE, ID_DISPLAY_SETTINGS, ID_FREQUENTY_ASKED_QUESTIONS,
-        ID_HELP, ID_LOCK_WINDOW_POS, ID_MOUSE_PENETRATE, ID_NETWORK_INFO, ID_OPEN_TASK_MANAGER,
-        ID_OPTIONS, ID_OPTIONS2, ID_PLUGIN_MANAGE, ID_REFRESH_CONNECTION_LIST,
-        ID_SELECT_ALL_CONNECTION, ID_SELETE_CONNECTION, ID_SHOW_CPU_MEMORY, ID_SHOW_MAIN_WND,
-        ID_SHOW_TASK_BAR_WND, ID_TRAFFIC_HISTORY, ID_TRANSPARENCY_40, ID_TRANSPARENCY_60,
-        ID_TRANSPARENCY_80, ID_TRANSPARENCY_100, ID_UPDATE_LOG,
+        ID_APP_ABOUT, ID_APP_EXIT, ID_CHECK_UPDATE, ID_DISPLAY_SETTINGS, ID_NETWORK_INFO,
+        ID_OPEN_TASK_MANAGER, ID_OPTIONS, ID_REFRESH_CONNECTION_LIST, ID_SELECT_ALL_CONNECTION,
+        ID_SELETE_CONNECTION, ID_SHOW_TASK_BAR_WND, ID_TRAFFIC_HISTORY,
     };
     use crate::ui::modern_menu::{MenuItem, show_modern_popup_menu};
-    use crate::win32::{is_system_light_theme, load_notify_icon};
+    use crate::win32::load_small_app_icon;
 
     pub const WM_TRAY_CALLBACK: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 100;
     pub const TRAY_ICON_ID: u32 = 1;
 
-    /// Dynamic command ID ranges (matches upstream `ID_SELETE_CONNECTION_MAX` / `ID_PLUGIN_COMMAND_*`).
+    /// Dynamic command ID range for network adapter selection.
     pub const CMD_ADAPTER_BASE: u32 = 41000;
     pub const CMD_ADAPTER_MAX: u32 = 41200;
-    pub const CMD_PLUGIN_CMD_BASE: u32 = 42000;
-    pub const CMD_PLUGIN_CMD_MAX: u32 = 42200;
-    pub const CMD_PLUGIN_CTX_OPTIONS: u32 = 42301;
-    pub const CMD_PLUGIN_CTX_DETAIL: u32 = 42302;
 
     /// Dynamic command IDs for embedded ECC fan control submenu.
     pub const CMD_ECC_OPEN_PANEL: u32 = 43000;
@@ -56,11 +47,7 @@ mod win {
 
     impl TrayIcon {
         pub fn new(hwnd: HWND, cfg: &AppConfig) -> Self {
-            let icon = load_notify_icon(
-                cfg.general.notify_icon_selected,
-                cfg.general.notify_icon_auto_adapt,
-                is_system_light_theme(),
-            );
+            let icon = load_small_app_icon();
             let mut tray = Self {
                 hwnd,
                 icon,
@@ -93,12 +80,8 @@ mod win {
             }
         }
 
-        pub fn refresh_icon(&mut self, cfg: &AppConfig) {
-            self.icon = load_notify_icon(
-                cfg.general.notify_icon_selected,
-                cfg.general.notify_icon_auto_adapt,
-                is_system_light_theme(),
-            );
+        pub fn refresh_icon(&mut self) {
+            self.icon = load_small_app_icon();
             if !self.installed {
                 return;
             }
@@ -167,107 +150,23 @@ mod win {
         }
     }
 
-    /// Show the modernized Warm Paper main/tray context menu.
-    pub fn show_main_context_menu(
+    /// Show the unified Warm Paper modern cascading context menu (shared by tray and taskbar).
+    pub fn show_context_menu(
         owner: HWND,
         cfg: &AppConfig,
         adapters: &[AdapterSnapshot],
-        plugins: &PluginManager,
         fan: &FanUiSnapshot,
-        clicked_plugin_id: Option<&str>,
-    ) {
-        let default_cmd = match cfg.floating.public.double_click_action {
-            DoubleClickAction::ConnectionInfo => Some(u32::from(ID_NETWORK_INFO)),
-            DoubleClickAction::HistoryTraffic => Some(u32::from(ID_TRAFFIC_HISTORY)),
-            DoubleClickAction::ShowMoreInfo => Some(u32::from(ID_SHOW_CPU_MEMORY)),
-            DoubleClickAction::Options => Some(u32::from(ID_OPTIONS)),
-            DoubleClickAction::ChangeSkin => Some(u32::from(ID_CHANGE_SKIN)),
-            DoubleClickAction::FanControl => Some(CMD_ECC_OPEN_PANEL),
-            _ => None,
-        };
-
-        let mut items = vec![
-            MenuItem::command(
-                u32::from(ID_SHOW_MAIN_WND),
-                clean_menu_text("TXT_SHOW_MAIN_WINDOW"),
-            )
-            .with_check(cfg.floating.visible),
-            MenuItem::command(
-                u32::from(ID_SHOW_TASK_BAR_WND),
-                clean_menu_text("TXT_SHOW_TASKBAR_WINDOW"),
-            )
-            .with_check(cfg.taskbar.enabled),
-            MenuItem::separator(),
-            build_fan_submenu(fan),
-            build_connections_submenu(cfg, adapters),
-            MenuItem::separator(),
-            with_default_hint(
-                MenuItem::command(u32::from(ID_OPTIONS), clean_menu_text("TXT_OPTIONS")),
-                u32::from(ID_OPTIONS),
-                default_cmd,
-            ),
-            with_default_hint(
-                MenuItem::command(
-                    u32::from(ID_TRAFFIC_HISTORY),
-                    clean_menu_text("TXT_HISTORY_TRAFFIC_STATISTICS"),
-                ),
-                u32::from(ID_TRAFFIC_HISTORY),
-                default_cmd,
-            ),
-            with_default_hint(
-                MenuItem::command(
-                    u32::from(ID_NETWORK_INFO),
-                    clean_menu_text("TXT_CONNECTION_DETAILS"),
-                ),
-                u32::from(ID_NETWORK_INFO),
-                default_cmd,
-            ),
-            with_default_hint(
-                MenuItem::command(
-                    u32::from(ID_CHANGE_SKIN),
-                    clean_menu_text("TXT_CHANGE_SKIN"),
-                ),
-                u32::from(ID_CHANGE_SKIN),
-                default_cmd,
-            ),
-            build_main_more_submenu(cfg, default_cmd),
-        ];
-
-        if let Some(item_id) = clicked_plugin_id
-            && let Some(plugin_sub) = build_clicked_plugin_submenu(plugins, item_id)
-        {
-            items.push(MenuItem::separator());
-            items.push(plugin_sub);
-        }
-
-        items.push(MenuItem::separator());
-        items.push(MenuItem::command(
-            u32::from(ID_APP_EXIT),
-            clean_menu_text("TXT_EXIT"),
-        ));
-
-        present_and_dispatch(owner, items);
-    }
-
-    /// Show the modernized Warm Paper taskbar context menu.
-    pub fn show_taskbar_context_menu(
-        owner: HWND,
-        cfg: &AppConfig,
-        adapters: &[AdapterSnapshot],
-        plugins: &PluginManager,
-        fan: &FanUiSnapshot,
-        clicked_plugin_id: Option<&str>,
     ) {
         let default_cmd = match cfg.taskbar.public.double_click_action {
             DoubleClickAction::ConnectionInfo => Some(u32::from(ID_NETWORK_INFO)),
             DoubleClickAction::HistoryTraffic => Some(u32::from(ID_TRAFFIC_HISTORY)),
-            DoubleClickAction::Options => Some(u32::from(ID_OPTIONS2)),
+            DoubleClickAction::Options => Some(u32::from(ID_OPTIONS)),
             DoubleClickAction::TaskManager => Some(u32::from(ID_OPEN_TASK_MANAGER)),
             DoubleClickAction::FanControl => Some(CMD_ECC_OPEN_PANEL),
             _ => None,
         };
 
-        let mut items = vec![
+        let items = vec![
             build_fan_submenu(fan),
             build_connections_submenu(cfg, adapters),
             MenuItem::command(
@@ -276,8 +175,8 @@ mod win {
             ),
             MenuItem::separator(),
             with_default_hint(
-                MenuItem::command(u32::from(ID_OPTIONS2), clean_menu_text("TXT_OPTIONS")),
-                u32::from(ID_OPTIONS2),
+                MenuItem::command(u32::from(ID_OPTIONS), clean_menu_text("TXT_OPTIONS")),
+                u32::from(ID_OPTIONS),
                 default_cmd,
             ),
             with_default_hint(
@@ -306,29 +205,18 @@ mod win {
             ),
             MenuItem::separator(),
             MenuItem::command(
-                u32::from(ID_SHOW_MAIN_WND),
-                clean_menu_text("TXT_SHOW_MAIN_WINDOW"),
-            )
-            .with_check(cfg.floating.visible),
-            MenuItem::command(
                 u32::from(ID_SHOW_TASK_BAR_WND),
-                clean_menu_text("TXT_CLOSE_TASKBAR_WINDOW"),
+                clean_menu_text("TXT_SHOW_TASKBAR_WINDOW"),
+            )
+            .with_check(cfg.taskbar.enabled),
+            MenuItem::command(
+                u32::from(ID_CHECK_UPDATE),
+                clean_menu_text("TXT_CHECK_UPDATE"),
             ),
-            build_taskbar_more_submenu(),
+            MenuItem::command(u32::from(ID_APP_ABOUT), "关于 FlowEC"),
+            MenuItem::separator(),
+            MenuItem::command(u32::from(ID_APP_EXIT), clean_menu_text("TXT_EXIT")),
         ];
-
-        if let Some(item_id) = clicked_plugin_id
-            && let Some(plugin_sub) = build_clicked_plugin_submenu(plugins, item_id)
-        {
-            items.push(MenuItem::separator());
-            items.push(plugin_sub);
-        }
-
-        items.push(MenuItem::separator());
-        items.push(MenuItem::command(
-            u32::from(ID_APP_EXIT),
-            clean_menu_text("TXT_EXIT"),
-        ));
 
         present_and_dispatch(owner, items);
     }
@@ -501,136 +389,6 @@ mod win {
             .with_meta(active_meta)
     }
 
-    fn build_main_more_submenu(cfg: &AppConfig, default_cmd: Option<u32>) -> MenuItem {
-        let opacity_bucket = match cfg.floating.transparency_percent {
-            90..=100 => 100,
-            70..=89 => 80,
-            50..=69 => 60,
-            _ => 40,
-        };
-        let opacity_sub = MenuItem::submenu(
-            clean_menu_text("TXT_WINDOW_OPACITY"),
-            vec![
-                MenuItem::command(u32::from(ID_TRANSPARENCY_100), "100%")
-                    .with_radio(opacity_bucket == 100),
-                MenuItem::command(u32::from(ID_TRANSPARENCY_80), "80%")
-                    .with_radio(opacity_bucket == 80),
-                MenuItem::command(u32::from(ID_TRANSPARENCY_60), "60%")
-                    .with_radio(opacity_bucket == 60),
-                MenuItem::command(u32::from(ID_TRANSPARENCY_40), "40%")
-                    .with_radio(opacity_bucket == 40),
-            ],
-        )
-        .with_meta(format!("{opacity_bucket}%"));
-
-        let children = vec![
-            MenuItem::command(
-                u32::from(ID_ALWAYS_ON_TOP),
-                clean_menu_text("TXT_ALWAYS_ON_TOP"),
-            )
-            .with_check(cfg.floating.always_on_top),
-            MenuItem::command(
-                u32::from(ID_MOUSE_PENETRATE),
-                clean_menu_text("TXT_MOUSE_PENETRATE"),
-            )
-            .with_check(cfg.floating.mouse_penetrate),
-            MenuItem::command(
-                u32::from(ID_LOCK_WINDOW_POS),
-                clean_menu_text("TXT_LOCK_WINDOW_POS"),
-            )
-            .with_check(cfg.floating.lock_position),
-            MenuItem::command(
-                u32::from(ID_ALOW_OUT_OF_BORDER),
-                clean_menu_text("TXT_ALLOW_OUT_OF_BOUNDARIES"),
-            )
-            .with_check(cfg.floating.allow_out_of_border),
-            with_default_hint(
-                MenuItem::command(
-                    u32::from(ID_SHOW_CPU_MEMORY),
-                    clean_menu_text("TXT_SHOW_MORE_INFO"),
-                )
-                .with_check(cfg.floating.show_more_info),
-                u32::from(ID_SHOW_CPU_MEMORY),
-                default_cmd,
-            ),
-            opacity_sub,
-            MenuItem::separator(),
-            MenuItem::command(
-                u32::from(ID_CHANGE_NOTIFY_ICON),
-                clean_menu_text("TXT_CHANGE_NOTIFY_ICON"),
-            ),
-            MenuItem::command(
-                u32::from(ID_PLUGIN_MANAGE),
-                clean_menu_text("TXT_PLUGIN_MANAGE"),
-            ),
-            MenuItem::command(
-                u32::from(ID_OPEN_TASK_MANAGER),
-                clean_menu_text("TXT_TASK_MANAGER"),
-            ),
-            MenuItem::separator(),
-            MenuItem::command(u32::from(ID_HELP), clean_menu_text("TXT_HELP")),
-            MenuItem::command(
-                u32::from(ID_FREQUENTY_ASKED_QUESTIONS),
-                clean_menu_text("TXT_FAQ"),
-            ),
-            MenuItem::command(u32::from(ID_UPDATE_LOG), clean_menu_text("TXT_UPDATE_LOG")),
-            MenuItem::command(
-                u32::from(ID_CHECK_UPDATE),
-                clean_menu_text("TXT_CHECK_UPDATE"),
-            ),
-            MenuItem::command(u32::from(ID_APP_ABOUT), clean_menu_text("TXT_ABOUT")),
-        ];
-
-        MenuItem::submenu(clean_menu_text("TXT_OTHER_FUNCTIONS"), children)
-    }
-
-    fn build_taskbar_more_submenu() -> MenuItem {
-        let children = vec![
-            MenuItem::command(
-                u32::from(ID_PLUGIN_MANAGE),
-                clean_menu_text("TXT_PLUGIN_MANAGE"),
-            ),
-            MenuItem::separator(),
-            MenuItem::command(u32::from(ID_HELP), clean_menu_text("TXT_HELP")),
-            MenuItem::command(
-                u32::from(ID_FREQUENTY_ASKED_QUESTIONS),
-                clean_menu_text("TXT_FAQ"),
-            ),
-            MenuItem::command(u32::from(ID_UPDATE_LOG), clean_menu_text("TXT_UPDATE_LOG")),
-            MenuItem::command(
-                u32::from(ID_CHECK_UPDATE),
-                clean_menu_text("TXT_CHECK_UPDATE"),
-            ),
-            MenuItem::command(u32::from(ID_APP_ABOUT), clean_menu_text("TXT_ABOUT")),
-        ];
-        MenuItem::submenu(clean_menu_text("TXT_OTHER_FUNCTIONS"), children)
-    }
-
-    fn build_clicked_plugin_submenu(plugins: &PluginManager, item_id: &str) -> Option<MenuItem> {
-        let info = plugins.plugin_summary_by_item_id(item_id)?;
-        let mut children = vec![
-            MenuItem::command(
-                CMD_PLUGIN_CTX_OPTIONS,
-                format!("{}...", load_text("IDS_PLUGIN_OPTIONS")),
-            ),
-            MenuItem::command(
-                CMD_PLUGIN_CTX_DETAIL,
-                format!("{}...", load_text("IDS_PLUGIN_INFO")),
-            ),
-        ];
-
-        let cmds = plugins.commands_for_item_id(item_id);
-        if !cmds.is_empty() {
-            children.push(MenuItem::separator());
-            for (i, (name, checked, _icon)) in cmds.into_iter().take(64).enumerate() {
-                children.push(
-                    MenuItem::command(CMD_PLUGIN_CMD_BASE + i as u32, name).with_check(checked),
-                );
-            }
-        }
-        Some(MenuItem::submenu(info.name, children))
-    }
-
     fn clean_menu_text(key: &str) -> String {
         let raw = load_menu_text(key);
         strip_accelerator_markers(&raw)
@@ -696,7 +454,5 @@ mod win {
 pub use win::{
     CMD_ADAPTER_BASE, CMD_ADAPTER_MAX, CMD_ECC_MANUAL_BASE, CMD_ECC_MANUAL_MAX, CMD_ECC_MODE_CURVE,
     CMD_ECC_MODE_TARGET, CMD_ECC_OPEN_PANEL, CMD_ECC_PRESET_BASE, CMD_ECC_PRESET_MAX,
-    CMD_ECC_RELEASE_OEM, CMD_PLUGIN_CMD_BASE, CMD_PLUGIN_CMD_MAX, CMD_PLUGIN_CTX_DETAIL,
-    CMD_PLUGIN_CTX_OPTIONS, ECC_MANUAL_STEPS, TrayIcon, WM_TRAY_CALLBACK, show_main_context_menu,
-    show_taskbar_context_menu,
+    CMD_ECC_RELEASE_OEM, ECC_MANUAL_STEPS, TrayIcon, WM_TRAY_CALLBACK, show_context_menu,
 };

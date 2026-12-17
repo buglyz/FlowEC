@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::load_text;
 
-/// Built-in TrafficMonitor display items (13 upstream items + 2 ECC fan items).
+/// Built-in FlowEC taskbar display items (13 system/network items + 2 EC fan items).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DisplayItem {
@@ -92,23 +92,11 @@ impl DisplayItem {
         }
     }
 
-    /// Direct port of `CommonDisplayItem::DefaultString(bool is_main_window)`.
-    pub fn default_disp_string(self, is_main_window: bool) -> String {
+    /// Default taskbar label prefix for this display item.
+    pub fn default_disp_string(self) -> String {
         match self {
-            Self::Upload => {
-                if is_main_window {
-                    format!("{}: ", load_text("IDS_UPLOAD_DISP"))
-                } else {
-                    "↑: ".to_owned()
-                }
-            }
-            Self::Download => {
-                if is_main_window {
-                    format!("{}: ", load_text("IDS_DOWNLOAD_DISP"))
-                } else {
-                    "↓: ".to_owned()
-                }
-            }
+            Self::Upload => "↑: ".to_owned(),
+            Self::Download => "↓: ".to_owned(),
             Self::TotalSpeed => "↑↓: ".to_owned(),
             Self::TodayTraffic => format!("{}: ", load_text("IDS_TRAFFIC_USED")),
             Self::Cpu | Self::CpuTemp => "CPU: ".to_owned(),
@@ -122,29 +110,7 @@ impl DisplayItem {
         }
     }
 
-    /// Direct port of `CSkinFile::GetDisplayItemXmlNodeName`.
-    #[allow(dead_code)]
-    pub const fn xml_node_name(self) -> &'static str {
-        match self {
-            Self::Upload => "up",
-            Self::Download => "down",
-            Self::TotalSpeed => "total_speed",
-            Self::TodayTraffic => "today_traffic",
-            Self::Cpu => "cpu",
-            Self::Memory => "memory",
-            Self::GpuUsage => "gpu",
-            Self::CpuTemp => "cpu_temperature",
-            Self::GpuTemp => "gpu_temperature",
-            Self::HddTemp => "hdd_temperature",
-            Self::MainBoardTemp => "main_board_temperature",
-            Self::HddUsage => "hdd",
-            Self::CpuFreq => "cpu_freq",
-            Self::FanSpeed => "fan_speed",
-            Self::FanRpm => "fan_rpm",
-        }
-    }
-
-    /// Direct port of `CommonDisplayItem::GetItemIniKeyName`.
+    /// Persistent key name for custom display label overrides.
     pub const fn ini_key_name(self) -> &'static str {
         match self {
             Self::Upload => "up_string",
@@ -164,44 +130,6 @@ impl DisplayItem {
             Self::FanRpm => "fan_rpm_string",
         }
     }
-
-    pub fn from_xml_node_name(name: &str) -> Option<Self> {
-        match name {
-            "up" => Some(Self::Upload),
-            "down" => Some(Self::Download),
-            "total_speed" => Some(Self::TotalSpeed),
-            "today_traffic" => Some(Self::TodayTraffic),
-            "cpu" => Some(Self::Cpu),
-            "memory" => Some(Self::Memory),
-            "gpu" => Some(Self::GpuUsage),
-            "cpu_temperature" | "cpu_temp" => Some(Self::CpuTemp),
-            "gpu_temperature" | "gpu_temp" => Some(Self::GpuTemp),
-            "hdd_temperature" | "hdd_temp" => Some(Self::HddTemp),
-            "main_board_temperature" | "main_board_temp" => Some(Self::MainBoardTemp),
-            "hdd" => Some(Self::HddUsage),
-            "cpu_freq" => Some(Self::CpuFreq),
-            "fan_speed" => Some(Self::FanSpeed),
-            "fan_rpm" => Some(Self::FanRpm),
-            _ => None,
-        }
-    }
-
-    /// Upstream `CommonDisplayItem::GetItemValueSampleText(true)` for skin preview.
-    pub const fn main_wnd_sample_text(self) -> &'static str {
-        match self {
-            Self::Upload => "88.8 KB/s",
-            Self::Download => "88.9 KB/s",
-            Self::TotalSpeed => "90 KB/s",
-            Self::TodayTraffic => "100 MB",
-            Self::Cpu => "50 %",
-            Self::Memory => "51 %",
-            Self::CpuTemp | Self::GpuTemp | Self::HddTemp | Self::MainBoardTemp => "40 °C",
-            Self::CpuFreq => "1.0 GHz",
-            Self::GpuUsage | Self::HddUsage => "99 %",
-            Self::FanSpeed => "45 %",
-            Self::FanRpm => "2850 RPM",
-        }
-    }
 }
 
 /// Hardware temperature monitoring bitmask (`enum HardwareItem`).
@@ -215,17 +143,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn display_item_indices_and_xml_names_are_stable() {
+    fn display_item_indices_and_keys_are_stable() {
+        let mut keys = std::collections::BTreeSet::new();
         for (index, item) in DisplayItem::ALL.iter().copied().enumerate() {
             assert_eq!(DisplayItem::from_index(index), Some(item));
-            assert_eq!(
-                DisplayItem::from_xml_node_name(item.xml_node_name()),
-                Some(item)
-            );
             assert_eq!(item.bit_mask(), 1 << index);
+            assert!(keys.insert(item.ini_key_name()));
         }
 
         assert_eq!(DisplayItem::from_index(DisplayItem::ALL.len()), None);
-        assert_eq!(DisplayItem::from_xml_node_name("unknown"), None);
     }
 }

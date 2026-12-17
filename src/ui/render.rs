@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-//! Core Win32 layered & GDI rendering primitives for floating window, taskbar window, and skin preview.
+//! Core Win32 layered & GDI rendering primitives for the taskbar bar and native dialogs.
 
 #[cfg(windows)]
 mod gdi {
@@ -14,13 +14,12 @@ mod gdi {
         DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX,
         DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FillRect, GetDC,
         GetTextExtentPoint32W, HBITMAP, HDC, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS, PS_SOLID,
-        ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetTextColor, StretchDIBits, TRANSPARENT,
+        ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
     use windows::core::PCWSTR;
 
     use crate::config::FontInfo;
-    use crate::skin::{LoadedSkinImage, SkinAlignment};
     use crate::ui::d2d_text::{TextHAlign, draw_text_dwrite, measure_text_width_dwrite};
     use crate::win32::to_wide;
 
@@ -193,65 +192,6 @@ mod gdi {
                 px[1] = pg;
                 px[2] = pr;
                 px[3] = alpha;
-            }
-        }
-
-        /// Draw decoded RGBA skin image stretched to `(dst_x, dst_y, dst_w, dst_h)` with bilinear filtering.
-        pub fn draw_image_stretched(
-            &mut self,
-            img: &LoadedSkinImage,
-            dst_x: i32,
-            dst_y: i32,
-            dst_w: i32,
-            dst_h: i32,
-            global_alpha: u8,
-        ) {
-            if img.width == 0 || img.height == 0 || dst_w <= 0 || dst_h <= 0 {
-                return;
-            }
-            let sw = img.width as usize;
-            let sh = img.height as usize;
-            let surf_w = self.width;
-            let surf_h = self.height;
-            let buf = self.buf_mut();
-
-            let x0 = dst_x.max(0);
-            let y0 = dst_y.max(0);
-            let x1 = (dst_x + dst_w).min(surf_w);
-            let y1 = (dst_y + dst_h).min(surf_h);
-            if x1 <= x0 || y1 <= y0 {
-                return;
-            }
-
-            let scale_x = (sw as f32) / (dst_w as f32);
-            let scale_y = (sh as f32) / (dst_h as f32);
-
-            for py in y0..y1 {
-                let sy_f = ((py - dst_y) as f32 + 0.5) * scale_y - 0.5;
-                let sy0 = (sy_f.floor().max(0.0) as usize).min(sh - 1);
-                let sy1 = (sy0 + 1).min(sh - 1);
-                let fy = (sy_f - sy0 as f32).clamp(0.0, 1.0);
-
-                for px in x0..x1 {
-                    let sx_f = ((px - dst_x) as f32 + 0.5) * scale_x - 0.5;
-                    let sx0 = (sx_f.floor().max(0.0) as usize).min(sw - 1);
-                    let sx1 = (sx0 + 1).min(sw - 1);
-                    let fx = (sx_f - sx0 as f32).clamp(0.0, 1.0);
-
-                    let c00 = sample_rgba(&img.rgba, sw, sx0, sy0);
-                    let c10 = sample_rgba(&img.rgba, sw, sx1, sy0);
-                    let c01 = sample_rgba(&img.rgba, sw, sx0, sy1);
-                    let c11 = sample_rgba(&img.rgba, sw, sx1, sy1);
-
-                    let r = bilerp(c00[0], c10[0], c01[0], c11[0], fx, fy);
-                    let g = bilerp(c00[1], c10[1], c01[1], c11[1], fx, fy);
-                    let b = bilerp(c00[2], c10[2], c01[2], c11[2], fx, fy);
-                    let a_raw = bilerp(c00[3], c10[3], c01[3], c11[3], fx, fy);
-                    let a = ((u16::from(a_raw) * u16::from(global_alpha)) / 255) as u8;
-
-                    let d_idx = ((py * surf_w + px) * 4) as usize;
-                    blend_over_premul(&mut buf[d_idx..d_idx + 4], r, g, b, a);
-                }
             }
         }
 
@@ -455,84 +395,6 @@ mod gdi {
             self.draw_text_alpha(fallback_font, text, rect, colorref, flags);
         }
 
-        /// Direct port of `CSkinFile::DrawSkinText` (LEFT / RIGHT / CENTER / SIDE) using DirectWrite.
-        #[allow(clippy::too_many_arguments)]
-        pub fn draw_skin_text(
-            &mut self,
-            font_info: &FontInfo,
-            dpi: i32,
-            fallback_font: HFONT,
-            label: &str,
-            value: &str,
-            rect: RECT,
-            colorref: u32,
-            align: SkinAlignment,
-        ) {
-            let full = format!("{label}{value}");
-            let rect_w = rect.right - rect.left;
-            if align == SkinAlignment::Side
-                && !label.is_empty()
-                && measure_text_width_for_font(font_info, dpi, fallback_font, &full) < rect_w
-            {
-                self.draw_text_crisp(
-                    font_info,
-                    dpi,
-                    fallback_font,
-                    label,
-                    rect,
-                    colorref,
-                    TextHAlign::Left,
-                );
-                self.draw_text_crisp(
-                    font_info,
-                    dpi,
-                    fallback_font,
-                    value,
-                    rect,
-                    colorref,
-                    TextHAlign::Right,
-                );
-            } else {
-                let h_align = match align {
-                    SkinAlignment::Right => TextHAlign::Right,
-                    SkinAlignment::Center => TextHAlign::Center,
-                    SkinAlignment::Left | SkinAlignment::Side => TextHAlign::Left,
-                };
-                self.draw_text_crisp(
-                    font_info,
-                    dpi,
-                    fallback_font,
-                    &full,
-                    rect,
-                    colorref,
-                    h_align,
-                );
-            }
-        }
-
-        /// Fix up zero-alpha pixels inside a region drawn by legacy GDI plugin `DrawItem`.
-        pub fn restore_opaque_alpha_in_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
-            let x0 = x.max(0);
-            let y0 = y.max(0);
-            let x1 = (x + w).min(self.width);
-            let y1 = (y + h).min(self.height);
-            if x1 <= x0 || y1 <= y0 {
-                return;
-            }
-            let stride = self.width;
-            let buf = self.buf_mut();
-            for py in y0..y1 {
-                for px in x0..x1 {
-                    let idx = ((py * stride + px) * 4) as usize;
-                    if buf[idx + 3] <= 1
-                        && (buf[idx] != 0 || buf[idx + 1] != 0 || buf[idx + 2] != 0)
-                    {
-                        buf[idx + 3] = 255;
-                    }
-                }
-            }
-        }
-
         /// Commit surface pixels to a layered window via `UpdateLayeredWindow`.
         pub fn present(&self, hwnd: HWND, global_alpha: u8) -> bool {
             let sz = SIZE {
@@ -645,66 +507,6 @@ mod gdi {
         }
     }
 
-    /// Draw a decoded RGBA skin image onto an opaque GDI DC (alpha-blended over `bg_colorref`),
-    /// used by `SkinDlg` preview (`CSkinPreviewView`).
-    pub fn draw_image_on_dc(
-        dc: HDC,
-        img: &LoadedSkinImage,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        bg_colorref: u32,
-    ) {
-        if img.width == 0 || img.height == 0 || w <= 0 || h <= 0 {
-            return;
-        }
-        let (br, bg, bb) = split_colorref(bg_colorref);
-        let mut bgra = Vec::with_capacity(img.rgba.len());
-        for px in img.rgba.as_chunks::<4>().0 {
-            let a = u16::from(px[3]);
-            let inv = 255 - a;
-            let r = ((u16::from(px[0]) * a + u16::from(br) * inv) / 255) as u8;
-            let g = ((u16::from(px[1]) * a + u16::from(bg) * inv) / 255) as u8;
-            let b = ((u16::from(px[2]) * a + u16::from(bb) * inv) / 255) as u8;
-            bgra.push(b);
-            bgra.push(g);
-            bgra.push(r);
-            bgra.push(255);
-        }
-
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: img.width as i32,
-                biHeight: -(img.height as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        // SAFETY: `bgra` matches exact dimensions of `bmi`.
-        unsafe {
-            let _ = StretchDIBits(
-                dc,
-                x,
-                y,
-                w,
-                h,
-                0,
-                0,
-                img.width as i32,
-                img.height as i32,
-                Some(bgra.as_ptr().cast::<c_void>()),
-                &bmi,
-                DIB_RGB_COLORS,
-                SRCCOPY,
-            );
-        }
-    }
-
     pub fn fill_dc_rect(dc: HDC, rect: RECT, colorref: u32) {
         // SAFETY: Standard GDI brush fill.
         unsafe {
@@ -789,23 +591,6 @@ mod gdi {
     }
 
     #[inline]
-    fn sample_rgba(buf: &[u8], w: usize, x: usize, y: usize) -> [u8; 4] {
-        let idx = (y * w + x) * 4;
-        if idx + 3 < buf.len() {
-            [buf[idx], buf[idx + 1], buf[idx + 2], buf[idx + 3]]
-        } else {
-            [0, 0, 0, 0]
-        }
-    }
-
-    #[inline]
-    fn bilerp(c00: u8, c10: u8, c01: u8, c11: u8, fx: f32, fy: f32) -> u8 {
-        let top = f32::from(c00) * (1.0 - fx) + f32::from(c10) * fx;
-        let bot = f32::from(c01) * (1.0 - fx) + f32::from(c11) * fx;
-        (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8
-    }
-
-    #[inline]
     fn split_colorref(cr: u32) -> (u8, u8, u8) {
         (
             (cr & 0xFF) as u8,
@@ -841,5 +626,5 @@ mod gdi {
 #[cfg(windows)]
 pub use gdi::{
     LayeredSurface, create_font_from_info, delete_font, draw_dc_rect_border, draw_dc_text,
-    draw_image_on_dc, fill_dc_rect, measure_text_width_for_font,
+    fill_dc_rect, measure_text_width_for_font,
 };

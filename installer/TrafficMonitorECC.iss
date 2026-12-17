@@ -2,7 +2,7 @@
 ; Builds a single click-to-install Windows x64 setup executable.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.0"
+  #define MyAppVersion "0.3.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\FlowEC-windows-x86_64"
@@ -49,8 +49,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
 
-[Dirs]
-Name: "{app}\plugins"
+[InstallDelete]
+Type: files; Name: "{app}\traffic-monitor.exe"
+Type: filesandordirs; Name: "{app}\skins"
+Type: filesandordirs; Name: "{app}\plugins"
+Type: files; Name: "{autoprograms}\TrafficMonitor-ECC.lnk"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

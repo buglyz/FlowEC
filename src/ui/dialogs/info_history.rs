@@ -10,9 +10,8 @@ mod win {
     use chrono::{Datelike, Local, NaiveDate};
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        BITMAP, BeginPaint, BitBlt, ClientToScreen, CreateCompatibleDC, DT_CENTER, DT_SINGLELINE,
-        DT_VCENTER, DeleteDC, EndPaint, GetObjectW, InvalidateRect, PAINTSTRUCT, SRCCOPY,
-        ScreenToClient, SelectObject,
+        BeginPaint, ClientToScreen, DT_CENTER, DT_SINGLELINE, DT_VCENTER, EndPaint, InvalidateRect,
+        PAINTSTRUCT, ScreenToClient,
     };
     use windows::Win32::UI::Controls::{
         NMHDR, TCIF_TEXT, TCITEMW, TCM_ADJUSTRECT, TCM_GETCURSEL, TCM_INSERTITEMW, TCM_SETCURSEL,
@@ -31,25 +30,27 @@ mod win {
     use crate::monitor::format::{format_bytes, format_link_speed};
     use crate::monitor::history::{DailyTraffic, HistoryViewType, TrafficHistory};
     use crate::resource::{
-        IDB_ABOUT_BACKGROUND_HD, IDC_HISTORY_INFO_LIST, IDC_INDEX_STATIC, IDC_INFO_LIST1,
-        IDC_MONTH_COMBO, IDC_MUSICPLAYER2_LINK, IDC_NEXT_BUTTON, IDC_OPENHARDWAREMONITOR_LINK,
-        IDC_PREVIOUS_BUTTON, IDC_SIMPLENOTEPAD_LINK, IDC_STATIC_COPYRIGHT, IDC_STATIC_GITEE,
-        IDC_STATIC_GITHUB, IDC_STATIC_VERSION, IDC_TAB1, IDC_TINYXML2_LINK, IDC_VIEW_SCALE_COMBO,
-        IDC_VIEW_TYPE_COMBO, IDC_YEAR_COMBO, IDCANCEL, IDD_ABOUTBOX,
+        IDC_HISTORY_INFO_LIST, IDC_INDEX_STATIC, IDC_INFO_LIST1, IDC_MONTH_COMBO, IDC_NEXT_BUTTON,
+        IDC_PREVIOUS_BUTTON, IDC_STATIC_COPYRIGHT, IDC_STATIC_GITHUB, IDC_STATIC_VERSION, IDC_TAB1,
+        IDC_VIEW_SCALE_COMBO, IDC_VIEW_TYPE_COMBO, IDC_YEAR_COMBO, IDCANCEL, IDD_ABOUTBOX,
         IDD_HISTORY_TRAFFIC_CALENDAR_DIALOG, IDD_HISTORY_TRAFFIC_DIALOG,
         IDD_HISTORY_TRAFFIC_LIST_DIALOG, IDD_NETWORK_INFO_DIALOG, IDOK,
     };
+    use crate::ui::d2d_text::{TextHAlign, draw_text_dwrite_px};
     use crate::ui::dialogs::helpers::{
         combo_get_sel, combo_reset_and_fill, init_rc_dialog, lv_add_row, lv_clear, lv_init_columns,
         make_static_clickable, set_dlg_text,
     };
     use crate::ui::dialogs::modern_chrome::{handle_warm_ctlcolor, style_dialog_children};
+    use crate::ui::dialogs::modern_controls::OffscreenDib;
     use crate::ui::render::{
         create_font_from_info, delete_font, draw_dc_rect_border, draw_dc_text, fill_dc_rect,
     };
-    use crate::win32::{
-        current_module, get_window_dpi, load_bitmap_resource, open_url_or_file, to_wide,
+    use crate::ui::surface_draw::{draw_hline, fill_rounded_rect};
+    use crate::ui::theme::{
+        ACCENT, BG_SIDEBAR, BORDER_SUBTLE, TEXT_MUTED, TEXT_PRIMARY, UI_FONT_FAMILY,
     };
+    use crate::win32::{current_module, get_window_dpi, open_url_or_file, scale_dpi, to_wide};
 
     // Exact upstream 5-tier traffic heatmap colors (`CommonData.h` lines 35-39)
     const TRAFFIC_COLOR_BLUE: u32 = colorref(0, 183, 238);
@@ -695,41 +696,96 @@ mod win {
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
-                set_dlg_text(hwnd, IDC_STATIC_VERSION, "FlowEC v0.2.0");
+                set_dlg_text(hwnd, IDC_STATIC_VERSION, "FlowEC v0.3.0");
                 set_dlg_text(
                     hwnd,
                     IDC_STATIC_COPYRIGHT,
-                    "纯 Rust 系统监控与 ACPI EC 风扇控制（原 TrafficMonitor-ECC · MIT）",
+                    "纯 Rust Windows 任务栏系统监控与 ACPI EC 风扇控制\r\n面向神舟 QNLXS / NL5 平台 · MIT License",
+                );
+                set_dlg_text(
+                    hwnd,
+                    IDC_STATIC_GITHUB,
+                    "GitHub: https://github.com/buglyz/FlowEC",
                 );
                 make_static_clickable(hwnd, IDC_STATIC_GITHUB);
-                make_static_clickable(hwnd, IDC_STATIC_GITEE);
-                make_static_clickable(hwnd, IDC_OPENHARDWAREMONITOR_LINK);
-                make_static_clickable(hwnd, IDC_TINYXML2_LINK);
-                make_static_clickable(hwnd, IDC_MUSICPLAYER2_LINK);
-                make_static_clickable(hwnd, IDC_SIMPLENOTEPAD_LINK);
                 1
             }
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
-                let dc = unsafe { BeginPaint(hwnd, &mut ps) };
-                if let Some(hbmp) = load_bitmap_resource(IDB_ABOUT_BACKGROUND_HD) {
-                    let mut bm = BITMAP::default();
-                    unsafe {
-                        let _ = GetObjectW(
-                            hbmp,
-                            std::mem::size_of::<BITMAP>() as i32,
-                            Some((&mut bm as *mut BITMAP).cast()),
-                        );
-                        let mem = CreateCompatibleDC(dc);
-                        let old = SelectObject(mem, hbmp);
-                        let mut cr = RECT::default();
-                        let _ = GetClientRect(hwnd, &mut cr);
-                        let _ = BitBlt(dc, 0, 0, cr.right, bm.bmHeight.min(72), mem, 0, 0, SRCCOPY);
-                        SelectObject(mem, old);
-                        let _ = DeleteDC(mem);
-                    }
-                }
+                let mut cr = RECT::default();
+                // SAFETY: Standard BeginPaint / EndPaint cycle drawing Warm Paper About banner.
                 unsafe {
+                    let dc = BeginPaint(hwnd, &mut ps);
+                    if GetClientRect(hwnd, &mut cr).is_ok() {
+                        let dpi = get_window_dpi(hwnd);
+                        let s = |px: i32| scale_dpi(px, dpi);
+                        let f = |px: f32| px * (dpi.max(96) as f32) / 96.0;
+                        let w = (cr.right - cr.left).max(1);
+                        let banner_h = s(58);
+                        if let Some(mut dib) = OffscreenDib::new(dc, w, banner_h) {
+                            dib.fill_solid(BG_SIDEBAR);
+                            fill_rounded_rect(
+                                dib.pixels_mut(),
+                                w,
+                                banner_h,
+                                f(16.0),
+                                f(13.0),
+                                f(23.0),
+                                f(44.0),
+                                f(3.5),
+                                ACCENT,
+                                255,
+                            );
+                            let title_rc = RECT {
+                                left: s(32),
+                                top: s(10),
+                                right: (w - s(16)).max(s(40)),
+                                bottom: s(32),
+                            };
+                            let _ = draw_text_dwrite_px(
+                                dib.pixels_mut(),
+                                w,
+                                banner_h,
+                                UI_FONT_FAMILY,
+                                f(17.5),
+                                700,
+                                "FlowEC",
+                                title_rc,
+                                TEXT_PRIMARY,
+                                TextHAlign::Left,
+                            );
+                            let sub_rc = RECT {
+                                left: s(32),
+                                top: s(31),
+                                right: (w - s(16)).max(s(40)),
+                                bottom: s(48),
+                            };
+                            let _ = draw_text_dwrite_px(
+                                dib.pixels_mut(),
+                                w,
+                                banner_h,
+                                UI_FONT_FAMILY,
+                                f(11.0),
+                                500,
+                                "System Monitor & ACPI EC Fan Control",
+                                sub_rc,
+                                TEXT_MUTED,
+                                TextHAlign::Left,
+                            );
+                            draw_hline(
+                                dib.pixels_mut(),
+                                w,
+                                banner_h,
+                                0,
+                                w,
+                                banner_h - 1,
+                                1,
+                                BORDER_SUBTLE,
+                                255,
+                            );
+                            dib.blit_at(dc, 0, 0);
+                        }
+                    }
                     let _ = EndPaint(hwnd, &ps);
                 }
                 1
@@ -739,28 +795,6 @@ mod win {
                 match id {
                     IDC_STATIC_GITHUB => {
                         open_url_or_file("https://github.com/buglyz/FlowEC");
-                        1
-                    }
-                    IDC_STATIC_GITEE => {
-                        open_url_or_file("https://gitee.com/zhongyang219/TrafficMonitor");
-                        1
-                    }
-                    IDC_OPENHARDWAREMONITOR_LINK => {
-                        open_url_or_file(
-                            "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor",
-                        );
-                        1
-                    }
-                    IDC_TINYXML2_LINK => {
-                        open_url_or_file("https://github.com/leethomason/tinyxml2");
-                        1
-                    }
-                    IDC_MUSICPLAYER2_LINK => {
-                        open_url_or_file("https://github.com/zhongyang219/MusicPlayer2");
-                        1
-                    }
-                    IDC_SIMPLENOTEPAD_LINK => {
-                        open_url_or_file("https://github.com/zhongyang219/SimpleNotePad");
                         1
                     }
                     IDOK | IDCANCEL => {

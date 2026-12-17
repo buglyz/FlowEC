@@ -6,10 +6,8 @@
 mod win {
     use std::cell::RefCell;
 
-    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{
-        HBRUSH, HFONT, ScreenToClient, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
-    };
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{HBRUSH, HFONT};
     use windows::Win32::UI::Controls::{
         TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
         TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
@@ -19,8 +17,8 @@ mod win {
         FindWindowExW, FindWindowW, GetWindowRect, HWND_TOP, IDC_ARROW, IsWindow, LoadCursorW,
         MoveWindow, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SendMessageW,
         SetParent, SetWindowPos, ShowWindow, WM_APP, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
-        WM_LBUTTONUP, WM_MOUSEWHEEL, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_POPUP,
     };
     use windows::core::PCWSTR;
 
@@ -28,16 +26,11 @@ mod win {
     use crate::i18n::load_text;
     use crate::monitor::MonitorSnapshot;
     use crate::monitor::format::{format_bytes, format_item_value_for, format_speed_ex};
-    use crate::plugin::PluginManager;
-    use crate::plugin::abi::{
-        MF_TASKBAR_WND, MT_DBCLICKED, MT_LCLICKED, MT_RCLICKED, MT_WHEEL_DOWN, MT_WHEEL_UP,
-    };
-    use crate::plugin::drawer::GdiPluginDrawer;
     use crate::ui::d2d_text::TextHAlign;
     use crate::ui::render::{LayeredSurface, create_font_from_info, delete_font};
     use crate::ui::taskbar_layout::{
-        MeasuredTaskbarItem, TaskbarItemKey, TaskbarLayoutResult, UsageHistoryBuffer,
-        calculate_netspeed_percent, calculate_taskbar_layout,
+        MeasuredTaskbarItem, TaskbarLayoutResult, UsageHistoryBuffer, calculate_netspeed_percent,
+        calculate_taskbar_layout,
     };
     use crate::win32::{
         current_module, get_window_dpi, is_system_light_theme, is_taskbar_center_align,
@@ -45,49 +38,13 @@ mod win {
         secondary_taskbar_handles, to_wide, windows_theme_color,
     };
 
-    const TASKBAR_CLASS: &str = "TrafficMonitorRsTaskbarWnd";
+    const TASKBAR_CLASS: &str = "FlowECTaskbarWnd";
 
     pub const WM_TASKBAR_RCLICK: u32 = WM_APP + 301;
     pub const WM_TASKBAR_DBLCLK: u32 = WM_APP + 302;
-    pub const WM_TASKBAR_PLUGIN_CLICK: u32 = WM_APP + 303;
-
-    #[derive(Clone)]
-    struct TaskbarBridge {
-        owner_hwnd: HWND,
-        plugin_rects: Vec<(String, RECT)>,
-        last_clicked_plugin: Option<String>,
-        last_mouse_event: Option<(String, i32, i32, i32)>,
-    }
 
     thread_local! {
-        static BRIDGE: RefCell<TaskbarBridge> = RefCell::new(TaskbarBridge {
-            owner_hwnd: HWND::default(),
-            plugin_rects: Vec::new(),
-            last_clicked_plugin: None,
-            last_mouse_event: None,
-        });
-    }
-
-    pub fn take_last_clicked_plugin() -> Option<String> {
-        BRIDGE
-            .try_with(|b| {
-                b.try_borrow()
-                    .ok()
-                    .and_then(|g| g.last_clicked_plugin.clone())
-            })
-            .ok()
-            .flatten()
-    }
-
-    pub fn take_last_mouse_event() -> Option<(String, i32, i32, i32)> {
-        BRIDGE
-            .try_with(|b| {
-                b.try_borrow_mut()
-                    .ok()
-                    .and_then(|mut g| g.last_mouse_event.take())
-            })
-            .ok()
-            .flatten()
+        static OWNER_HWND: RefCell<HWND> = RefCell::new(HWND::default());
     }
 
     pub struct TaskbarWindow {
@@ -136,7 +93,7 @@ mod win {
                 let _ = RegisterClassW(&wc);
             }
 
-            let title_w = to_wide("TrafficMonitorTaskbar");
+            let title_w = to_wide("FlowECTaskbar");
             // SAFETY: Verified Win11 24H2 pattern: `WS_POPUP` + `WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`.
             let hwnd = unsafe {
                 CreateWindowExW(
@@ -158,9 +115,9 @@ mod win {
 
             let tooltip_hwnd = create_tooltip(hwnd);
 
-            let _ = BRIDGE.try_with(|b| {
+            let _ = OWNER_HWND.try_with(|b| {
                 if let Ok(mut g) = b.try_borrow_mut() {
-                    g.owner_hwnd = owner_hwnd;
+                    *g = owner_hwnd;
                 }
             });
 
@@ -297,7 +254,7 @@ mod win {
         }
 
         /// Direct port of `CTaskBarDlg::ShowInfo` + `CalculateWindowSize` + `AdjustWindowPos`.
-        pub fn render(&mut self, cfg: &AppConfig, snap: &MonitorSnapshot, plugins: &PluginManager) {
+        pub fn render(&mut self, cfg: &AppConfig, snap: &MonitorSnapshot) {
             if !cfg.taskbar.enabled {
                 self.set_visible(false);
                 return;
@@ -327,7 +284,6 @@ mod win {
             // 1. Exact upstream layout & width measurement
             self.layout = calculate_taskbar_layout(
                 cfg,
-                plugins,
                 self.font,
                 dpi,
                 snap.system.memory_total_bytes,
@@ -359,30 +315,15 @@ mod win {
                 is_light,
             );
             let items_snapshot = self.layout.items.clone();
-            let mut plugin_rects = Vec::new();
 
             for item in &items_snapshot {
                 let rw = (item.rect.right - item.rect.left).max(1) as usize;
-                match &item.key {
-                    TaskbarItemKey::Builtin(di) => {
-                        if let Some(pct) = figure_percent_for(*di, snap, cfg)
-                            && should_draw_graph_for(*di, cfg)
-                            && cfg.taskbar.cm_graph_type
-                        {
-                            self.history.push_sample(item.key.clone(), pct, rw);
-                        }
-                    }
-                    TaskbarItemKey::Plugin(pid) => {
-                        plugin_rects.push((pid.clone(), item.rect));
-                        if cfg.taskbar.show_status_bar
-                            && cfg.taskbar.cm_graph_type
-                            && let Some(entry) = plugins.find_item_by_id(pid)
-                            && let Some(val) = entry.resource_usage_graph_value()
-                        {
-                            let pct = (val * 100.0).round() as i32;
-                            self.history.push_sample(item.key.clone(), pct, rw);
-                        }
-                    }
+                let di = item.item;
+                if let Some(pct) = figure_percent_for(di, snap, cfg)
+                    && should_draw_graph_for(di, cfg)
+                    && cfg.taskbar.cm_graph_type
+                {
+                    self.history.push_sample(di, pct, rw);
                 }
             }
 
@@ -396,51 +337,27 @@ mod win {
                 surface.fill_solid(cfg.taskbar.back_color, 255);
             }
 
-            // 5. Render each item (exact port of DrawDisplayItem & DrawPluginItem)
+            // 5. Render each built-in item
             for item in &items_snapshot {
-                match &item.key {
-                    TaskbarItemKey::Builtin(di) => {
-                        draw_builtin_item(
-                            surface,
-                            self.font,
-                            dpi,
-                            *di,
-                            item,
-                            cfg,
-                            snap,
-                            &self.history,
-                            graph_color,
-                        );
-                    }
-                    TaskbarItemKey::Plugin(pid) => {
-                        draw_plugin_item(
-                            surface,
-                            self.font,
-                            dpi,
-                            pid,
-                            item,
-                            cfg,
-                            plugins,
-                            &self.history,
-                            graph_color,
-                            is_light,
-                        );
-                    }
-                }
+                draw_builtin_item(
+                    surface,
+                    self.font,
+                    dpi,
+                    item.item,
+                    item,
+                    cfg,
+                    snap,
+                    &self.history,
+                    graph_color,
+                );
             }
-
-            let _ = BRIDGE.try_with(|b| {
-                if let Ok(mut g) = b.try_borrow_mut() {
-                    g.plugin_rects = plugin_rects;
-                }
-            });
 
             let _ = surface.present(self.hwnd, 255);
             self.set_visible(true);
 
-            // 6. Update mouse tooltip (exact port of CTaskBarDlg::GetMouseTipsInfo)
+            // 6. Update mouse tooltip
             if cfg.taskbar.public.show_tool_tip {
-                let tip = build_taskbar_tooltip(cfg, snap, plugins);
+                let tip = build_taskbar_tooltip(cfg, snap);
                 update_tooltip_text(self.tooltip_hwnd, self.hwnd, &tip);
             } else {
                 update_tooltip_text(self.tooltip_hwnd, self.hwnd, "");
@@ -700,14 +617,14 @@ mod win {
         if should_draw_graph_for(di, cfg)
             && let Some(pct) = figure_percent_for(di, snap, cfg)
         {
-            draw_usage_visual(surface, rect, pct, &measured.key, cfg, history, graph_color);
+            draw_usage_visual(surface, rect, pct, di, cfg, history, graph_color);
         }
 
         let (rect_label, rect_value) =
             split_label_value_rects(rect, measured.label_width, measured.is_double_line);
 
         if measured.label_width > 0 {
-            let label = cfg.taskbar.public.label_for(di, false);
+            let label = cfg.taskbar.public.label_for(di);
             let l_align = if measured.is_double_line {
                 TextHAlign::Center
             } else {
@@ -724,7 +641,7 @@ mod win {
             );
         }
 
-        let val_text = format_item_value_for(di, snap, cfg, false);
+        let val_text = format_item_value_for(di, snap, cfg);
         let v_align = if measured.is_double_line {
             TextHAlign::Center
         } else if cfg.taskbar.value_right_align {
@@ -743,103 +660,11 @@ mod win {
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn draw_plugin_item(
-        surface: &mut LayeredSurface,
-        font: HFONT,
-        dpi: i32,
-        pid: &str,
-        measured: &MeasuredTaskbarItem,
-        cfg: &AppConfig,
-        plugins: &PluginManager,
-        history: &UsageHistoryBuffer,
-        graph_color: u32,
-        is_light: bool,
-    ) {
-        let Some(entry) = plugins.find_item_by_id(pid) else {
-            return;
-        };
-        let rect = measured.rect;
-        if cfg.taskbar.show_status_bar
-            && let Some(val) = entry.resource_usage_graph_value()
-        {
-            let pct = (val * 100.0).round().clamp(0.0, 100.0) as i32;
-            draw_usage_visual(surface, rect, pct, &measured.key, cfg, history, graph_color);
-        }
-
-        let colors = cfg.taskbar.primary_colors();
-        plugins.notify_draw_colors(colors.label, colors.value, true);
-
-        if entry.is_custom_draw() {
-            let dark_mode = !is_light;
-            let dc = surface.dc();
-            let w = rect.right - rect.left;
-            let h = rect.bottom - rect.top;
-            let mut drawer = GdiPluginDrawer::new(dc, font);
-            // SAFETY: Invoking plugin `DrawItem`/`DrawItemEx` onto memory DC with active font and color.
-            unsafe {
-                let old = SelectObject(dc, font);
-                SetBkMode(dc, TRANSPARENT);
-                SetTextColor(dc, COLORREF(colors.value));
-                entry.draw_custom(
-                    dc.0,
-                    Some(drawer.as_raw_ptr()),
-                    rect.left,
-                    rect.top,
-                    w,
-                    h,
-                    dark_mode,
-                );
-                SelectObject(dc, old);
-            }
-            surface.restore_opaque_alpha_in_rect(rect.left, rect.top, w, h);
-        } else {
-            let (rect_label, rect_value) =
-                split_label_value_rects(rect, measured.label_width, measured.is_double_line);
-            if measured.label_width > 0 {
-                let label = cfg
-                    .taskbar
-                    .public
-                    .plugin_label_for(pid, &entry.label_text());
-                let l_align = if measured.is_double_line {
-                    TextHAlign::Center
-                } else {
-                    TextHAlign::Left
-                };
-                surface.draw_text_crisp(
-                    &cfg.taskbar.public.font,
-                    dpi,
-                    font,
-                    &label,
-                    rect_label,
-                    colors.label,
-                    l_align,
-                );
-            }
-            let v_align = if measured.is_double_line {
-                TextHAlign::Center
-            } else if cfg.taskbar.value_right_align {
-                TextHAlign::Right
-            } else {
-                TextHAlign::Left
-            };
-            surface.draw_text_crisp(
-                &cfg.taskbar.public.font,
-                dpi,
-                font,
-                &entry.value_text(),
-                rect_value,
-                colors.value,
-                v_align,
-            );
-        }
-    }
-
     fn draw_usage_visual(
         surface: &mut LayeredSurface,
         rect: RECT,
         pct: i32,
-        key: &TaskbarItemKey,
+        key: DisplayItem,
         cfg: &AppConfig,
         history: &UsageHistoryBuffer,
         graph_color: u32,
@@ -897,11 +722,7 @@ mod win {
     }
 
     /// Direct port of `CTaskBarDlg::GetMouseTipsInfo`.
-    fn build_taskbar_tooltip(
-        cfg: &AppConfig,
-        snap: &MonitorSnapshot,
-        plugins: &PluginManager,
-    ) -> String {
+    fn build_taskbar_tooltip(cfg: &AppConfig, snap: &MonitorSnapshot) -> String {
         let tb = &cfg.taskbar;
         let p = &tb.public;
         let unit = p.speed_unit_base();
@@ -976,14 +797,14 @@ mod win {
             s.push_str(&format!(
                 "\r\n{}: {}",
                 load_text("IDS_CPU_TEMPERATURE"),
-                format_item_value_for(DisplayItem::CpuTemp, snap, cfg, false)
+                format_item_value_for(DisplayItem::CpuTemp, snap, cfg)
             ));
         }
         if !tb.display_items.contains(&DisplayItem::GpuTemp) && snap.temperatures.gpu_c.is_some() {
             s.push_str(&format!(
                 "\r\n{}: {}",
                 load_text("IDS_GPU_TEMPERATURE"),
-                format_item_value_for(DisplayItem::GpuTemp, snap, cfg, false)
+                format_item_value_for(DisplayItem::GpuTemp, snap, cfg)
             ));
         }
         if !tb.display_items.contains(&DisplayItem::HddUsage) && snap.hardware.disk_percent >= 0.0 {
@@ -1005,13 +826,13 @@ mod win {
         } else if fan.control_mode == "target" {
             format!(
                 "目标温度 ({})",
-                format_item_value_for(DisplayItem::FanSpeed, snap, cfg, false)
+                format_item_value_for(DisplayItem::FanSpeed, snap, cfg)
             )
         } else {
             format!(
                 "{} ({})",
                 fan.active_preset_label,
-                format_item_value_for(DisplayItem::FanSpeed, snap, cfg, false)
+                format_item_value_for(DisplayItem::FanSpeed, snap, cfg)
             )
         };
         let rpm_part = match (fan.cpu_rpm, fan.gpu_rpm) {
@@ -1021,10 +842,6 @@ mod win {
             (None, None) => String::new(),
         };
         s.push_str(&format!("\r\n风扇控制: {fan_status}{rpm_part}"));
-        for line in plugins.collect_tooltips() {
-            s.push_str("\r\n");
-            s.push_str(&line);
-        }
         s
     }
 
@@ -1095,153 +912,28 @@ mod win {
         }
     }
 
-    fn hit_test_plugin(x: i32, y: i32) -> Option<String> {
-        BRIDGE
-            .try_with(|b| {
-                b.try_borrow().ok().and_then(|g| {
-                    g.plugin_rects
-                        .iter()
-                        .find(|(_, r)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
-                        .map(|(id, _)| id.clone())
-                })
-            })
-            .ok()
-            .flatten()
-    }
-
     unsafe extern "system" fn taskbar_wnd_proc(
         hwnd: HWND,
         msg: u32,
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        let owner = BRIDGE
-            .try_with(|b| b.try_borrow().map(|g| g.owner_hwnd).unwrap_or_default())
+        let owner = OWNER_HWND
+            .try_with(|b| b.try_borrow().map(|g| *g).unwrap_or_default())
             .unwrap_or_default();
 
         match msg {
-            WM_LBUTTONUP => {
-                let x = (lparam.0 & 0xFFFF) as i16 as i32;
-                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                if let Some(pid) = hit_test_plugin(x, y) {
-                    let _ = BRIDGE.try_with(|b| {
-                        if let Ok(mut g) = b.try_borrow_mut() {
-                            g.last_mouse_event = Some((pid, MT_LCLICKED, x, y));
-                        }
-                    });
-                    if !owner.0.is_null() {
-                        // SAFETY: Forwarding plugin left-click to app controller.
-                        let _ = unsafe {
-                            SendMessageW(
-                                owner,
-                                WM_TASKBAR_PLUGIN_CLICK,
-                                WPARAM(MF_TASKBAR_WND as usize),
-                                LPARAM(hwnd.0 as isize),
-                            )
-                        };
-                    }
-                }
-                LRESULT(0)
-            }
             WM_LBUTTONDBLCLK => {
-                let x = (lparam.0 & 0xFFFF) as i16 as i32;
-                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                if let Some(pid) = hit_test_plugin(x, y) {
-                    let _ = BRIDGE.try_with(|b| {
-                        if let Ok(mut g) = b.try_borrow_mut() {
-                            g.last_mouse_event = Some((pid, MT_DBCLICKED, x, y));
-                        }
-                    });
-                    if !owner.0.is_null() {
-                        // SAFETY: Checking whether plugin consumed double-click.
-                        let handled = unsafe {
-                            SendMessageW(
-                                owner,
-                                WM_TASKBAR_PLUGIN_CLICK,
-                                WPARAM(MF_TASKBAR_WND as usize),
-                                LPARAM(hwnd.0 as isize),
-                            )
-                        };
-                        if handled.0 != 0 {
-                            return LRESULT(0);
-                        }
-                    }
-                }
                 if !owner.0.is_null() {
-                    // SAFETY: Forwarding taskbar double-click.
+                    // SAFETY: Forwarding taskbar double-click to controller.
                     let _ = unsafe { SendMessageW(owner, WM_TASKBAR_DBLCLK, WPARAM(0), LPARAM(0)) };
                 }
                 LRESULT(0)
             }
             WM_RBUTTONUP => {
-                let x = (lparam.0 & 0xFFFF) as i16 as i32;
-                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                if let Some(pid) = hit_test_plugin(x, y) {
-                    let _ = BRIDGE.try_with(|b| {
-                        if let Ok(mut g) = b.try_borrow_mut() {
-                            g.last_clicked_plugin = Some(pid.clone());
-                            g.last_mouse_event = Some((pid, MT_RCLICKED, x, y));
-                        }
-                    });
-                    if !owner.0.is_null() {
-                        // SAFETY: Checking whether plugin consumed right-click.
-                        let handled = unsafe {
-                            SendMessageW(
-                                owner,
-                                WM_TASKBAR_PLUGIN_CLICK,
-                                WPARAM(MF_TASKBAR_WND as usize),
-                                LPARAM(hwnd.0 as isize),
-                            )
-                        };
-                        if handled.0 != 0 {
-                            return LRESULT(0);
-                        }
-                    }
-                } else {
-                    let _ = BRIDGE.try_with(|b| {
-                        if let Ok(mut g) = b.try_borrow_mut() {
-                            g.last_clicked_plugin = None;
-                        }
-                    });
-                }
                 if !owner.0.is_null() {
-                    // SAFETY: Showing `IDR_TASK_BAR_MENU`.
+                    // SAFETY: Opening unified modern context menu.
                     let _ = unsafe { SendMessageW(owner, WM_TASKBAR_RCLICK, WPARAM(0), LPARAM(0)) };
-                }
-                LRESULT(0)
-            }
-            WM_MOUSEWHEEL => {
-                let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
-                if delta >= 120 || delta <= -120 {
-                    let mut pt = POINT {
-                        x: (lparam.0 & 0xFFFF) as i16 as i32,
-                        y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
-                    };
-                    // SAFETY: Screen to client conversion.
-                    let _ = unsafe { ScreenToClient(hwnd, &mut pt) };
-                    if let Some(pid) = hit_test_plugin(pt.x, pt.y) {
-                        let ev = if delta > 0 {
-                            MT_WHEEL_UP
-                        } else {
-                            MT_WHEEL_DOWN
-                        };
-                        let _ = BRIDGE.try_with(|b| {
-                            if let Ok(mut g) = b.try_borrow_mut() {
-                                g.last_mouse_event = Some((pid, ev, pt.x, pt.y));
-                            }
-                        });
-                        if !owner.0.is_null() {
-                            // SAFETY: Forwarding wheel event to plugin.
-                            let _ = unsafe {
-                                SendMessageW(
-                                    owner,
-                                    WM_TASKBAR_PLUGIN_CLICK,
-                                    WPARAM(MF_TASKBAR_WND as usize),
-                                    LPARAM(hwnd.0 as isize),
-                                )
-                            };
-                        }
-                    }
                 }
                 LRESULT(0)
             }
@@ -1260,7 +952,4 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{
-    TaskbarWindow, WM_TASKBAR_DBLCLK, WM_TASKBAR_PLUGIN_CLICK, WM_TASKBAR_RCLICK,
-    take_last_clicked_plugin, take_last_mouse_event,
-};
+pub use win::{TaskbarWindow, WM_TASKBAR_DBLCLK, WM_TASKBAR_RCLICK};

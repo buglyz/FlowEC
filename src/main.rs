@@ -5,9 +5,7 @@ mod ecc;
 mod error;
 mod i18n;
 mod monitor;
-mod plugin;
 mod resource;
-mod skin;
 mod ui;
 mod win32;
 
@@ -50,7 +48,7 @@ fn run_platform() -> anyhow::Result<()> {
     let _instance_guard = match SingleInstanceGuard::try_acquire("Local\\TrafficMonitorRS_Mutex") {
         Some(guard) => guard,
         None => {
-            tracing::info!("TrafficMonitor-RS is already running");
+            tracing::info!("FlowEC is already running");
             return Ok(());
         }
     };
@@ -67,5 +65,5 @@ fn run_platform() -> anyhow::Result<()> {
 
 #[cfg(not(windows))]
 fn run_platform() -> anyhow::Result<()> {
-    anyhow::bail!("traffic-monitor-rs targets Windows (Win32 API).")
+    anyhow::bail!("FlowEC targets Windows (Win32 API).")
 }

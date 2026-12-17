@@ -184,24 +184,11 @@ pub fn format_temp(temp_c: Option<f32>, unit: TemperatureUnit) -> String {
     format_temp_ex(temp_c, unit, true)
 }
 
-/// Direct port of `CommonDisplayItem::GetItemValueText(bool is_main_window)`.
-pub fn format_item_value_for(
-    item: DisplayItem,
-    snap: &MonitorSnapshot,
-    cfg: &AppConfig,
-    is_main_window: bool,
-) -> String {
-    let p: &PublicDisplaySettings = if is_main_window {
-        &cfg.floating.public
-    } else {
-        &cfg.taskbar.public
-    };
+/// Formats one taskbar display item value from the active monitor snapshot.
+pub fn format_item_value_for(item: DisplayItem, snap: &MonitorSnapshot, cfg: &AppConfig) -> String {
+    let p: &PublicDisplaySettings = &cfg.taskbar.public;
     let unit = p.speed_unit_base();
-    let (up_bps, down_bps) = if is_main_window && cfg.floating.swap_up_down {
-        (snap.down_speed_bps, snap.up_speed_bps)
-    } else {
-        (snap.up_speed_bps, snap.down_speed_bps)
-    };
+    let (up_bps, down_bps) = (snap.up_speed_bps, snap.down_speed_bps);
 
     match item {
         DisplayItem::Upload => format_speed_ex(
@@ -493,13 +480,13 @@ mod tests {
 
         cfg.taskbar.public.memory_display = MemoryDisplayMode::Percentage;
         assert_eq!(
-            format_item_value_for(DisplayItem::Memory, &snap, &cfg, false),
+            format_item_value_for(DisplayItem::Memory, &snap, &cfg),
             "42 %"
         );
 
         cfg.taskbar.public.memory_display = MemoryDisplayMode::Used;
         assert_eq!(
-            format_item_value_for(DisplayItem::Memory, &snap, &cfg, false),
+            format_item_value_for(DisplayItem::Memory, &snap, &cfg),
             "3.00 GB"
         );
         assert_eq!(
@@ -509,12 +496,12 @@ mod tests {
 
         cfg.taskbar.public.memory_display = MemoryDisplayMode::Available;
         assert_eq!(
-            format_item_value_for(DisplayItem::Memory, &snap, &cfg, false),
+            format_item_value_for(DisplayItem::Memory, &snap, &cfg),
             "5.00 GB"
         );
         snap.system.memory_used_bytes = 9 * GIB;
         assert_eq!(
-            format_item_value_for(DisplayItem::Memory, &snap, &cfg, false),
+            format_item_value_for(DisplayItem::Memory, &snap, &cfg),
             "0 B"
         );
     }
